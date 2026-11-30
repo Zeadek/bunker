@@ -1,6 +1,7 @@
 import {
   AdultIntensity,
   GamePack,
+  PackBonusFieldDef,
   PackContentBlock,
   PackId,
   TRAIT_ORDER,
@@ -8,6 +9,8 @@ import {
 } from './types';
 import { CLASSIC_EXTRA_CONTENT, FANTASY_EXTRA_CONTENT } from './packs_extra';
 import { CLASSIC_ADULT_CONTENT, FANTASY_ADULT_CONTENT } from './packs_adult';
+import { POKEMON_PACK } from './packs_pokemon';
+import { FEAR_HUNGER_PACK } from './packs_fear_hunger';
 import { SPECIAL_CARD_TEMPLATES, createSpecialCard } from './specials';
 
 export { SPECIAL_CARD_TEMPLATES, createSpecialCard };
@@ -764,7 +767,49 @@ export const FANTASY_PACK: GamePack = {
 export const ALL_PACKS: Record<PackId, GamePack> = {
   classic: CLASSIC_PACK,
   fantasy: FANTASY_PACK,
+  pokemon: POKEMON_PACK,
+  fear_hunger: FEAR_HUNGER_PACK,
 };
+
+function mergeBonusFields(
+  active: GamePack[],
+  enableAdultContent: boolean,
+  adultIntensity: AdultIntensity
+): PackBonusFieldDef[] {
+  const byId = new Map<string, PackBonusFieldDef>();
+
+  for (const pack of active) {
+    for (const bf of pack.bonusFields ?? []) {
+      let pool: string[];
+      if (!enableAdultContent) {
+        pool = [...bf.pool];
+      } else if (adultIntensity === 'only') {
+        pool =
+          bf.adultPool && bf.adultPool.length > 0
+            ? [...bf.adultPool]
+            : [...bf.pool];
+      } else if (adultIntensity === 'high') {
+        const adult = bf.adultPool ?? [];
+        pool = [...bf.pool, ...adult, ...adult, ...adult];
+      } else {
+        pool = [...bf.pool, ...(bf.adultPool ?? [])];
+      }
+
+      const existing = byId.get(bf.id);
+      if (existing) {
+        existing.pool.push(...pool);
+      } else {
+        byId.set(bf.id, {
+          id: bf.id,
+          label: bf.label,
+          pool,
+        });
+      }
+    }
+  }
+
+  return Array.from(byId.values());
+}
 
 export function mergePacks(
   packIds: PackId[],
@@ -773,6 +818,7 @@ export function mergePacks(
 ): PackContentBlock {
   const validIds: PackId[] = packIds.filter((id) => Boolean(ALL_PACKS[id]));
   const active = validIds.length > 0 ? validIds.map((id) => ALL_PACKS[id]) : [CLASSIC_PACK];
+  const bonusFields = mergeBonusFields(active, enableAdultContent, adultIntensity);
 
   if (enableAdultContent && adultIntensity === 'only') {
     const traits = {} as Record<TraitCategory, string[]>;
@@ -792,6 +838,7 @@ export function mergePacks(
         p.adult.supplies.length > 0 ? p.adult.supplies : p.supplies
       ),
       traits,
+      bonusFields,
     };
   }
 
@@ -813,24 +860,38 @@ export function mergePacks(
     bunkerFeatures: blocks.flatMap((b) => b.bunkerFeatures),
     supplies: blocks.flatMap((b) => b.supplies),
     traits,
+    bonusFields,
   };
 }
 
 export function getSpecialCardPool(
   enableAdultContent = false,
-  adultIntensity: AdultIntensity = 'mixed'
+  adultIntensity: AdultIntensity = 'mixed',
+  packs?: PackId[]
 ) {
+  const matchesPack = (tpl: (typeof SPECIAL_CARD_TEMPLATES)[number]) =>
+    !tpl.packs ||
+    tpl.packs.length === 0 ||
+    (packs !== undefined && tpl.packs.some((p) => packs.includes(p)));
+
+  const scoped = SPECIAL_CARD_TEMPLATES.filter(matchesPack);
+
+  const expandPackCards = (list: typeof SPECIAL_CARD_TEMPLATES) =>
+    list.flatMap((tpl) =>
+      tpl.packs && tpl.packs.length > 0 ? [tpl, tpl] : [tpl]
+    );
+
   if (!enableAdultContent) {
-    return SPECIAL_CARD_TEMPLATES.filter((tpl) => !tpl.isAdult);
+    return expandPackCards(scoped.filter((tpl) => !tpl.isAdult));
   }
   if (adultIntensity === 'only') {
-    const adultOnly = SPECIAL_CARD_TEMPLATES.filter((tpl) => tpl.isAdult);
-    return adultOnly.length > 0 ? adultOnly : SPECIAL_CARD_TEMPLATES;
+    const adultOnly = scoped.filter((tpl) => tpl.isAdult);
+    return expandPackCards(adultOnly.length > 0 ? adultOnly : scoped);
   }
   if (adultIntensity === 'high') {
-    const base = SPECIAL_CARD_TEMPLATES.filter((tpl) => !tpl.isAdult);
-    const adult = SPECIAL_CARD_TEMPLATES.filter((tpl) => tpl.isAdult);
+    const base = expandPackCards(scoped.filter((tpl) => !tpl.isAdult));
+    const adult = expandPackCards(scoped.filter((tpl) => tpl.isAdult));
     return [...base, ...adult, ...adult, ...adult, ...adult];
   }
-  return SPECIAL_CARD_TEMPLATES;
+  return expandPackCards(scoped);
 }

@@ -185,6 +185,78 @@ export const SPECIAL_CARD_TEMPLATES: Array<Omit<SpecialCard, 'id' | 'used'>> = [
     allowSelfTarget: false,
     allowDeadTarget: true,
   },
+  {
+    type: 'masterball',
+    title: 'Мастербол',
+    description:
+      'Захватывает копию вскрытой характеристики или бонусного поля выбранного игрока и добавляет вам.',
+    packs: ['pokemon'],
+    needsTargetPlayer: true,
+    allowSelfTarget: false,
+    needsTraitCategory: true,
+  },
+  {
+    type: 'rare_candy',
+    title: 'Редкая конфета',
+    description:
+      'Эволюционирует вашего Покемона-напарника (например, Мэджикарп → Гярадос, Иви → случайная форма) или усиливает случайную вашу черту!',
+    packs: ['pokemon'],
+    allowSelfTarget: true,
+  },
+  {
+    type: 'pokecenter',
+    title: 'Покецентр',
+    description:
+      'Полностью излечивает выбранного игрока (или себя) до состояния «Полностью здоров».',
+    packs: ['pokemon'],
+    needsTargetPlayer: true,
+    allowSelfTarget: true,
+  },
+  {
+    type: 'team_rocket',
+    title: 'Диверсия Команды R',
+    description:
+      'Крадёт мелкий инвентарь цели в ваш трофейный слот и глушит её голос в текущем раунде!',
+    packs: ['pokemon'],
+    needsTargetPlayer: true,
+    allowSelfTarget: false,
+  },
+  {
+    type: 'fate_coin',
+    title: 'Монетка судьбы',
+    description:
+      'Бросок 50/50 — орёл: выбранная цель получает ранение и теряет голос; решка: ранение и потеря голоса достаются вам!',
+    packs: ['fear_hunger'],
+    needsTargetPlayer: true,
+    allowSelfTarget: false,
+  },
+  {
+    type: 'bone_saw',
+    title: 'Костяная пила',
+    description:
+      'Отсекает заразу: снимает тяжёлую болезнь цели/себя до здорового или лёгкой стадии, но вписывает потерю конечности в физиологию.',
+    packs: ['fear_hunger'],
+    needsTargetPlayer: true,
+    allowSelfTarget: true,
+  },
+  {
+    type: 'ritual_circle',
+    title: 'Ритуальный круг',
+    description:
+      'Жертвует одну вашу характеристику ради +2 к весу голоса (или проклинает выбранную цель).',
+    packs: ['fear_hunger'],
+    needsTargetPlayer: true,
+    allowSelfTarget: true,
+  },
+  {
+    type: 'enlightenment_tome',
+    title: 'Том Просвещения',
+    description:
+      'Немедленно вскрывает 1 скрытую карту бункера и случайную скрытую карту выбранного игрока.',
+    packs: ['fear_hunger'],
+    needsTargetPlayer: true,
+    allowSelfTarget: false,
+  },
 ];
 
 export function createSpecialCard(type: SpecialCardType, id: string): SpecialCard {

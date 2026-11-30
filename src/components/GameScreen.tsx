@@ -19,7 +19,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { getTraitAbility } from '../game/abilities';
+import { getBonusTraitAbility, getTraitAbility } from '../game/abilities';
 import { SKIP_VOTE_ID, evaluateBunkerSurvival } from '../game/engine';
 import { TraitText } from './TraitText';
 import {
@@ -42,6 +42,11 @@ interface GameScreenProps {
   onUseSpecial: (cardId: string, targetPlayerId?: string, category?: TraitCategory) => void;
   onUseTraitAbility: (
     category: TraitCategory,
+    targetPlayerId?: string,
+    targetCategory?: TraitCategory
+  ) => void;
+  onUseBonusAbility?: (
+    bonusId: string,
     targetPlayerId?: string,
     targetCategory?: TraitCategory
   ) => void;
@@ -99,6 +104,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   onRevealBonusTrait,
   onUseSpecial,
   onUseTraitAbility,
+  onUseBonusAbility,
   onCastVote,
   onSendChat,
   onHostNextPhase,
@@ -123,7 +129,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [activeSpecial, setActiveSpecial] = useState<SpecialCard | null>(null);
   const [activeAbility, setActiveAbility] = useState<{
-    category: TraitCategory;
+    category?: TraitCategory;
+    bonusId?: string;
     info: TraitAbilityInfo;
   } | null>(null);
   const [targetPlayerId, setTargetPlayerId] = useState('');
@@ -235,6 +242,20 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     setTargetPlayerId(firstTarget);
     setTargetCategory('profession');
     setActiveAbility({ category, info });
+  };
+
+  const openBonusAbilityModal = (bonusId: string, info: TraitAbilityInfo) => {
+    if (!info.needsTargetPlayer && !info.needsTraitCategory) {
+      onUseBonusAbility?.(bonusId);
+      return;
+    }
+    const allowSelf = Boolean(info.canTargetSelf);
+    const firstTarget = allowSelf
+      ? me?.id ?? view.players.find((p) => p.alive)?.id ?? ''
+      : view.players.find((p) => p.alive && p.id !== me?.id)?.id ?? '';
+    setTargetPlayerId(firstTarget);
+    setTargetCategory('profession');
+    setActiveAbility({ bonusId, info });
   };
 
   const openMasterPanel = () => {
@@ -389,43 +410,79 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 Дополнительные поля и трофеи
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {me.bonusTraits.map((bt) => (
-                  <div
-                    key={bt.id}
-                    className="card-subtle"
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 10,
-                      borderColor: bt.revealed || view.phase === 'game_over' ? 'rgba(16,185,129,0.35)' : undefined,
-                    }}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 11, color: '#34d399', textTransform: 'uppercase' }}>
-                        {bt.label}
+                {me.bonusTraits.map((bt) => {
+                  const bonusAbility = getBonusTraitAbility(bt.label, bt.value);
+                  const bonusUsed = Boolean(me.usedBonusAbilities?.includes(bt.id));
+                  return (
+                    <div
+                      key={bt.id}
+                      className="card-subtle"
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                        borderColor: bt.revealed || view.phase === 'game_over' ? 'rgba(16,185,129,0.35)' : undefined,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 11, color: '#34d399', textTransform: 'uppercase' }}>
+                            {bt.label}
+                          </div>
+                          <div style={{ fontSize: 13, fontWeight: 600, wordBreak: 'break-word' }}>
+                            <TraitText
+                              text={bt.value}
+                              extraNote={
+                                bonusAbility && me.alive && view.phase !== 'game_over'
+                                  ? `${bonusAbility.title}: ${bonusAbility.description}${!bt.revealed && !bonusUsed ? ' (сначала вскройте карту)' : ''}`
+                                  : undefined
+                              }
+                            />
+                          </div>
+                        </div>
+                        {bt.revealed || view.phase === 'game_over' ? (
+                          <span className="badge badge-ok" style={{ flexShrink: 0 }}>
+                            <Eye size={13} /> {bt.revealed ? 'Вскрыто' : 'Открыто'}
+                          </span>
+                        ) : me.alive ? (
+                          <button
+                            className="btn btn-outline"
+                            style={{ padding: '5px 10px', fontSize: 12, flexShrink: 0 }}
+                            onClick={() => onRevealBonusTrait(bt.id)}
+                          >
+                            Вскрыть
+                          </button>
+                        ) : (
+                          <span className="badge" style={{ flexShrink: 0 }}>Скрыто</span>
+                        )}
                       </div>
-                      <div style={{ fontSize: 13, fontWeight: 600, wordBreak: 'break-word' }}>
-                        {bt.value}
-                      </div>
+
+                      {bonusAbility && me.alive && view.phase !== 'game_over' && onUseBonusAbility && (
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', borderTop: '1px solid var(--border)', paddingTop: 5 }}>
+                          {bonusUsed ? (
+                            <span className="badge" style={{ fontSize: 11 }}>Способность использована</span>
+                          ) : (
+                            <button
+                              className="btn btn-outline"
+                              disabled={!bt.revealed}
+                              title={!bt.revealed ? 'Сначала вскройте эту карточку' : bonusAbility.description}
+                              style={{
+                                padding: '4px 9px',
+                                fontSize: 11,
+                                borderColor: bt.revealed ? 'var(--amber)' : 'var(--border)',
+                                color: bt.revealed ? 'var(--amber)' : 'var(--muted)',
+                                opacity: bt.revealed ? 1 : 0.55,
+                              }}
+                              onClick={() => openBonusAbilityModal(bt.id, bonusAbility)}
+                            >
+                              <Zap size={12} /> {bonusAbility.title}
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    {bt.revealed || view.phase === 'game_over' ? (
-                      <span className="badge badge-ok" style={{ flexShrink: 0 }}>
-                        <Eye size={13} /> {bt.revealed ? 'Вскрыто' : 'Открыто'}
-                      </span>
-                    ) : me.alive ? (
-                      <button
-                        className="btn btn-outline"
-                        style={{ padding: '5px 10px', fontSize: 12, flexShrink: 0 }}
-                        onClick={() => onRevealBonusTrait(bt.id)}
-                      >
-                        Вскрыть
-                      </button>
-                    ) : (
-                      <span className="badge" style={{ flexShrink: 0 }}>Скрыто</span>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1215,11 +1272,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   className="btn btn-primary"
                   disabled={missingTarget}
                   onClick={() => {
-                    onUseTraitAbility(
-                      activeAbility.category,
-                      activeAbility.info.needsTargetPlayer ? targetPlayerId : undefined,
-                      activeAbility.info.needsTraitCategory ? targetCategory : undefined
-                    );
+                    const tPlayer = activeAbility.info.needsTargetPlayer ? targetPlayerId : undefined;
+                    const tCat = activeAbility.info.needsTraitCategory ? targetCategory : undefined;
+                    if (activeAbility.bonusId) {
+                      onUseBonusAbility?.(activeAbility.bonusId, tPlayer, tCat);
+                    } else if (activeAbility.category) {
+                      onUseTraitAbility(activeAbility.category, tPlayer, tCat);
+                    }
                     setActiveAbility(null);
                   }}
                 >

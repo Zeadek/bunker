@@ -36,6 +36,14 @@ const TAG_RULES: Array<{ tag: CardTag; keywords: string[]; bonus: number }> = [
       'донор',
       'швы',
       'гипс',
+      'чанси',
+      'аудино',
+      'сильвиан',
+      'синяя трава',
+      'синей травы',
+      'покецентр',
+      'костяная пила',
+      'гипер-зел',
     ],
     bonus: 5,
   },
@@ -64,6 +72,9 @@ const TAG_RULES: Array<{ tag: CardTag; keywords: string[]; bonus: number }> = [
       'наковальн',
       'фильтр',
       'мультитул',
+      'бульбазавр',
+      'алл-мер',
+      'сильф ко',
     ],
     bonus: 5,
   },
@@ -89,6 +100,11 @@ const TAG_RULES: Array<{ tag: CardTag; keywords: string[]; bonus: number }> = [
       'охота',
       'лом и кувалда',
       'электрошокер',
+      'пикачу',
+      'гро-горот',
+      'чармандер',
+      'гярадос',
+      'мачоп',
     ],
     bonus: 4,
   },
@@ -246,7 +262,20 @@ export function scoreTraitCard(
       score += 3;
       tags.add('survival');
     }
-    if (['хрупк', 'слаб', 'лишний вес', 'одышк', 'тяжело плавать', 'быстро устаёт'].some((kw) => lower.includes(kw))) {
+    if (
+      [
+        'хрупк',
+        'слаб',
+        'лишний вес',
+        'одышк',
+        'тяжело плавать',
+        'быстро устаёт',
+        'ампутир',
+        'отсутствует',
+        'нет левой руки',
+        'на самодельном протезе',
+      ].some((kw) => lower.includes(kw))
+    ) {
       score -= 3;
       tags.add('liability');
     }
@@ -258,7 +287,7 @@ export function scoreTraitCard(
       tags.add('liability');
       if (lower.includes('критическое')) score = -6;
       else if (lower.includes('тяжёлая стадия')) score = -5;
-      else if (lower.includes('средняя стадия')) score = -3;
+      else if (lower.includes('средняя стадия') || lower.includes('миазм')) score = -3;
       else if (lower.includes('лёгкая стадия')) score = -1;
       else score = -2;
     }
@@ -319,7 +348,10 @@ export function scorePlayer(player: Player | PublicPlayer, onlyRevealed: boolean
     }
     for (const bt of player.bonusTraits) {
       if (onlyRevealed && !bt.revealed) continue;
-      total += 2;
+      total += scoreTraitCard('extra', bt.value).score;
+      if (!player.usedBonusAbilities?.includes(bt.id)) {
+        total += abilityUtilityBonus('extra', bt.value);
+      }
     }
     if (player.hasImmunity) total += 2;
     if (player.voteWeight <= 0) total -= 2;
@@ -331,7 +363,10 @@ export function scorePlayer(player: Player | PublicPlayer, onlyRevealed: boolean
       total += scoreTraitCard(cat, val).score;
       total += abilityUtilityBonus(cat, val);
     }
-    total += player.revealedBonusTraits.length * 2;
+    for (const bt of player.revealedBonusTraits) {
+      total += scoreTraitCard('extra', bt.value).score;
+      total += abilityUtilityBonus('extra', bt.value);
+    }
     if (player.hasImmunity) total += 2;
     if (player.silenced) total -= 2;
   }

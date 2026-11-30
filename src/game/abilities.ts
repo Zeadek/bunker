@@ -24,6 +24,13 @@ const HEAL_KEYWORDS = [
   'накладывать гипс',
   'накладывать швы',
   'эликсира бодрости',
+  'чанси',
+  'аудино',
+  'сильвиан',
+  'синяя трава',
+  'синей травы',
+  'медцентр',
+  'гипер-зел',
 ];
 
 const HARM_KEYWORDS = [
@@ -56,6 +63,11 @@ const HARM_KEYWORDS = [
   'метание ножей',
   'огненного шара',
   'бильярдным кием',
+  'чармандер',
+  'гро-горот',
+  'миасмы',
+  'гярадос',
+  'мачоп',
 ];
 
 const INFECT_KEYWORDS = [
@@ -71,6 +83,12 @@ const INFECT_KEYWORDS = [
   'кислот',
   'ядах и травах',
   'пробирк',
+  'коффинг',
+  'серного',
+  'серной',
+  'серном',
+  'серный',
+  'серных',
 ];
 
 const REPAIR_KEYWORDS = [
@@ -91,6 +109,9 @@ const REPAIR_KEYWORDS = [
   'пожарный',
   '3d-принтер',
   'ремонт старой техники',
+  'бульбазавр',
+  'алл-мер',
+  'сильф ко',
 ];
 
 const REVEAL_BUNKER_KEYWORDS = [
@@ -103,6 +124,8 @@ const REVEAL_BUNKER_KEYWORDS = [
   'карта секретных убежищ',
   'тайную карту туннелей',
   'тайный подземный ход',
+  'сигилы богов',
+  'скрытых ходов',
 ];
 
 const SCOUT_KEYWORDS = [
@@ -128,6 +151,11 @@ const SCOUT_KEYWORDS = [
   'кольцо телепатии',
   'чтения самых грязных мыслей',
   'папка с личными делами',
+  'генгар',
+  'абра',
+  'рер',
+  'энт',
+  'энки',
 ];
 
 const STEAL_POCKET_KEYWORDS = [
@@ -139,6 +167,10 @@ const STEAL_POCKET_KEYWORDS = [
   'вскрытие сейфов',
   'грабёж',
   'стилет',
+  'мяут',
+  'карманным котом',
+  'сделка с карманным',
+  'кража инвентаря',
 ];
 
 const CALM_PHOBIA_KEYWORDS = [
@@ -154,6 +186,8 @@ const CALM_PHOBIA_KEYWORDS = [
   'абсент',
   'благовон',
   'антидепрес',
+  'лопунни',
+  'антистресс',
 ];
 
 const ERASE_FIELD_KEYWORDS = [
@@ -208,6 +242,8 @@ const SILENCE_VOTE_KEYWORDS = [
   'скотч и хомут',
   'транквилизатор',
   'стяжек',
+  'пикачу',
+  'психическ',
 ];
 
 const PROTECT_KEYWORDS = [
@@ -219,6 +255,9 @@ const PROTECT_KEYWORDS = [
   'камень ордена',
   'невосприимчив',
   'вытатуирован код',
+  'мистер майм',
+  'снорлакс',
+  'страха и голода',
 ];
 
 const MUTATE_HEALTH_KEYWORDS = [
@@ -230,6 +269,27 @@ const MUTATE_HEALTH_KEYWORDS = [
   'приворотн',
   'ликантроп',
   'виверн',
+];
+
+const COIN_FLIP_KEYWORDS = [
+  'монетк',
+  'тогепи',
+  'метроном',
+  'рулетк',
+  'кахара',
+];
+
+const EVOLVE_SELF_KEYWORDS = [
+  'мэджикарп',
+  'иви',
+  'пикачу',
+  'гастли',
+  'чармандер',
+  'сквиртл',
+  'бульбазавр',
+  'эволюц',
+  'пробуждени',
+  'винушк',
 ];
 
 const ABILITY_ELIGIBLE_CATEGORIES: TraitCategory[] = [
@@ -256,17 +316,22 @@ const ABILITY_BADGES: Record<TraitAbilityKind, string> = {
   silence_vote: '🤐 Кляп',
   protect: '🛡️ Защита',
   mutate_health: '🧬 Мутация',
+  coin_flip: '🪙 Монетка',
+  evolve_self: '✨ Эволюция',
 };
 
-export function getTraitAbility(
-  category: TraitCategory,
-  value: string
-): TraitAbilityInfo | null {
-  if (!ABILITY_ELIGIBLE_CATEGORIES.includes(category)) {
-    return null;
-  }
-
+export function resolveAbilityFromText(value: string): TraitAbilityInfo | null {
   const lower = value.toLowerCase();
+
+  if (lower.includes('брак плоти')) {
+    return {
+      kind: 'protect',
+      title: 'Прикрытие',
+      description: 'Даёт неприкосновенность от изгнания в этом раунде (1 раз за игру).',
+      needsTargetPlayer: true,
+      canTargetSelf: true,
+    };
+  }
 
   if (HEAL_KEYWORDS.some((kw) => lower.includes(kw))) {
     return {
@@ -288,7 +353,7 @@ export function getTraitAbility(
     };
   }
 
-  if (HARM_KEYWORDS.some((kw) => lower.includes(kw))) {
+  if (HARM_KEYWORDS.some((kw) => lower.includes(kw)) && !lower.includes('мэджикарп')) {
     return {
       kind: 'harm',
       title: 'Ранить игрока',
@@ -323,6 +388,17 @@ export function getTraitAbility(
       description: 'Вскрывает случайную скрытую характеристику выбранного игрока (1 раз за игру).',
       needsTargetPlayer: true,
       canTargetSelf: false,
+    };
+  }
+
+  if (COIN_FLIP_KEYWORDS.some((kw) => lower.includes(kw))) {
+    return {
+      kind: 'coin_flip',
+      title: 'Бросок монетки',
+      description:
+        'Бросок судьбы 50/50 — удача даёт защиту/лечение, провал наносит лёгкую рану (1 раз за игру).',
+      needsTargetPlayer: false,
+      canTargetSelf: true,
     };
   }
 
@@ -407,7 +483,35 @@ export function getTraitAbility(
     };
   }
 
+  if (EVOLVE_SELF_KEYWORDS.some((kw) => lower.includes(kw))) {
+    return {
+      kind: 'evolve_self',
+      title: 'Эволюция / Пробуждение',
+      description:
+        'Пробуждение/эволюция покемона или усиление своей черты (1 раз за игру).',
+      needsTargetPlayer: false,
+      canTargetSelf: true,
+    };
+  }
+
   return null;
+}
+
+export function getTraitAbility(
+  category: TraitCategory,
+  value: string
+): TraitAbilityInfo | null {
+  if (!ABILITY_ELIGIBLE_CATEGORIES.includes(category)) {
+    return null;
+  }
+  return resolveAbilityFromText(value);
+}
+
+export function getBonusTraitAbility(
+  _label: string,
+  value: string
+): TraitAbilityInfo | null {
+  return resolveAbilityFromText(value);
 }
 
 export function getAbilityShortBadge(category: TraitCategory, value: string): string | null {

@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Copy, Eye, Layers, LogOut, Play, Settings, Users, X } from 'lucide-react';
 import { getAbilityShortBadge } from '../game/abilities';
 import { ALL_PACKS, SPECIAL_CARD_TEMPLATES } from '../game/data';
+import { computeAutoBunkerSeats } from '../game/engine';
+import { TraitText } from './TraitText';
 import {
   AdultIntensity,
   GamePack,
@@ -299,8 +301,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 )}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
                   <div>
-                    <label style={{ fontSize: 12, color: 'var(--muted)' }}>
-                      Мест в бункере (0 = авто {Math.max(1, Math.floor(view.players.length / 2))})
+                    <label style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span>
+                        Мест в бункере (0 = авто {computeAutoBunkerSeats(view.players.length, view.settings.packs)})
+                      </span>
+                      {view.settings.packs.includes('fear_hunger') && view.settings.bunkerSeats === 0 && (
+                        <span className="badge badge-danger" style={{ fontSize: 10, padding: '1px 6px' }}>
+                          🩸 F&H (~1/3)
+                        </span>
+                      )}
                     </label>
                     <input
                       className="input"
@@ -633,7 +642,16 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           ...inspectPack.adult.bunkerFeatures.map((b) => ({ item: b, isAdult: true })),
         ].filter((e) => !onlyAdult || e.isAdult);
 
-        const specialItems = SPECIAL_CARD_TEMPLATES.filter((sc) => !onlyAdult || sc.isAdult);
+        const specialItems = SPECIAL_CARD_TEMPLATES.filter(
+          (sc) =>
+            (!onlyAdult || sc.isAdult) &&
+            (!sc.packs || sc.packs.includes(inspectPack.id))
+        );
+
+        const bonusItems = (inspectPack.bonusFields ?? []).flatMap((bf) => [
+          ...bf.pool.map((val) => ({ label: bf.label, val, isAdult: false })),
+          ...(bf.adultPool ?? []).map((val) => ({ label: bf.label, val, isAdult: true })),
+        ]).filter((e) => !onlyAdult || e.isAdult);
 
         const getTraitItems = (cat: typeof TRAIT_ORDER[number]) =>
           [
@@ -711,6 +729,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 >
                   Спецкарты ({specialItems.length})
                 </button>
+                {(inspectPack.bonusFields?.length ?? 0) > 0 && (
+                  <button
+                    className={`badge ${inspectTab === 'bonus' ? 'badge-amber' : ''}`}
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => setInspectTab('bonus')}
+                  >
+                    Фирм. слот ({bonusItems.length})
+                  </button>
+                )}
                 {TRAIT_ORDER.map((cat) => (
                   <button
                     key={cat}
@@ -768,9 +795,36 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     <div key={sc.type} className="card-subtle">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                         <strong style={{ fontSize: 13 }}>{sc.title}</strong>
-                        {sc.isAdult && <span className="badge badge-danger">18+</span>}
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          {sc.packs && sc.packs.length > 0 && (
+                            <span className="badge badge-amber">Эксклюзив пака</span>
+                          )}
+                          {sc.isAdult && <span className="badge badge-danger">18+</span>}
+                        </div>
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--muted)' }}>{sc.description}</div>
+                    </div>
+                  ))}
+
+                {inspectTab === 'bonus' &&
+                  bonusItems.map((b, i) => (
+                    <div
+                      key={i}
+                      className="card-subtle"
+                      style={{
+                        fontSize: 13,
+                        padding: '8px 12px',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                      }}
+                    >
+                      <span>
+                        <strong style={{ color: '#34d399', marginRight: 6 }}>{b.label}:</strong>
+                        <TraitText text={b.val} />
+                      </span>
+                      {b.isAdult && <span className="badge badge-danger">18+</span>}
                     </div>
                   ))}
 

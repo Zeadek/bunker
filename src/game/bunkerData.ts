@@ -71,6 +71,48 @@ export const BUNKER_ARCHETYPES: BunkerArchetype[] = [
     layoutNote: 'Дубовые бочки вдоль стен, скрипучие люки и стойкий запах эля.',
     packs: ['fantasy'],
   },
+  {
+    title: 'Аварийный Покецентр сектора Канто',
+    minArea: 120,
+    maxArea: 250,
+    layoutNote: 'Мигающие капсулы исцеления, склад покеболов и стойка медсестры Джой.',
+    packs: ['pokemon'],
+  },
+  {
+    title: 'Тайная база Команды R',
+    minArea: 90,
+    maxArea: 210,
+    layoutNote: 'Потайные панели с логотипом R, телепорт-плиты и клетки для контрабанды.',
+    packs: ['pokemon'],
+  },
+  {
+    title: 'Подземный стадион Лиги Индиго',
+    minArea: 160,
+    maxArea: 320,
+    layoutNote: 'Арена со стёртой разметкой, трибуны вместо коек и гулкий купол.',
+    packs: ['pokemon'],
+  },
+  {
+    title: 'Сырой каземат Подземелий Страха и Голода',
+    minArea: 65,
+    maxArea: 155,
+    layoutNote: 'Холодные каменные плиты, ржавые цепи и алтарь Сильвиан в дальнем углу.',
+    packs: ['fear_hunger'],
+  },
+  {
+    title: 'Замурованный подвал церкви Прехевила',
+    minArea: 90,
+    maxArea: 205,
+    layoutNote: 'Витражи без света, скамьи для прихожан и потайной спуск в катакомбы.',
+    packs: ['fear_hunger'],
+  },
+  {
+    title: 'Потайной зал Ма’хабры',
+    minArea: 130,
+    maxArea: 290,
+    layoutNote: 'Колонны с древними сигилами, застывшее время и шёпот древних богов.',
+    packs: ['fear_hunger'],
+  },
 ];
 
 export const BUNKER_LOCATIONS: Array<{ text: string; packs?: PackId[] }> = [
@@ -84,6 +126,12 @@ export const BUNKER_LOCATIONS: Array<{ text: string; packs?: PackId[] }> = [
   { text: 'Внутри потухшего вулкана за лавовой пробкой' },
   { text: 'Под заброшенной военной частью №77', packs: ['classic'] },
   { text: 'На нижнем ярусе проклятых гномьих копий', packs: ['fantasy'] },
+  { text: 'Под развалинами башни Сильф Ко в Саффроне', packs: ['pokemon'] },
+  { text: 'В заброшенной шахте Диглеттов под Церулином', packs: ['pokemon'] },
+  { text: 'Под зданием старого казино Селадона', packs: ['pokemon'] },
+  { text: 'На седьмом ярусе Подземелий Страха и Голода', packs: ['fear_hunger'] },
+  { text: 'Под центральной площадью проклятого Прехевила', packs: ['fear_hunger'] },
+  { text: 'За заваленными вратами древней Ма’хабры', packs: ['fear_hunger'] },
 ];
 
 export const BUNKER_ROOM_TEMPLATES: BunkerRoomTemplate[] = [

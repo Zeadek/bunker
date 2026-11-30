@@ -66,7 +66,9 @@ export type TraitAbilityKind =
   | 'boost_vote'
   | 'silence_vote'
   | 'protect'
-  | 'mutate_health';
+  | 'mutate_health'
+  | 'coin_flip'
+  | 'evolve_self';
 
 export interface TraitAbilityInfo {
   kind: TraitAbilityKind;
@@ -106,7 +108,15 @@ export type SpecialCardType =
   | 'organ_harvest'
   | 'expand_bunker'
   | 'shrink_bunker'
-  | 'revive_exiled';
+  | 'revive_exiled'
+  | 'masterball'
+  | 'rare_candy'
+  | 'pokecenter'
+  | 'team_rocket'
+  | 'fate_coin'
+  | 'bone_saw'
+  | 'ritual_circle'
+  | 'enlightenment_tome';
 
 export interface SpecialCard {
   id: string;
@@ -115,6 +125,7 @@ export interface SpecialCard {
   description: string;
   used: boolean;
   isAdult?: boolean;
+  packs?: PackId[];
   needsTargetPlayer?: boolean;
   allowSelfTarget?: boolean;
   allowDeadTarget?: boolean;
@@ -133,6 +144,7 @@ export interface Player {
   bonusTraits: BonusTrait[];
   specialCards: SpecialCard[];
   usedTraitAbilities: TraitCategory[];
+  usedBonusAbilities?: string[];
   revealedThisRound: boolean;
   hasImmunity: boolean;
   voteWeight: number;
@@ -207,19 +219,28 @@ export interface BunkerInfo {
   cards: BunkerCard[];
 }
 
-export type PackId = 'classic' | 'fantasy';
+export type PackId = 'classic' | 'fantasy' | 'pokemon' | 'fear_hunger';
+
+export interface PackBonusFieldDef {
+  id: string;
+  label: string;
+  pool: string[];
+  adultPool?: string[];
+}
 
 export interface PackContentBlock {
   catastrophes: Catastrophe[];
   bunkerFeatures: BunkerFeature[];
   supplies: string[];
   traits: Record<TraitCategory, string[]>;
+  bonusFields?: PackBonusFieldDef[];
 }
 
 export interface GamePack extends PackContentBlock {
   id: PackId;
   name: string;
   description: string;
+  bonusFields?: PackBonusFieldDef[];
   adult: PackContentBlock;
 }
 
@@ -348,6 +369,12 @@ export type ClientAction =
   | {
       type: 'USE_TRAIT_ABILITY';
       category: TraitCategory;
+      targetPlayerId?: string;
+      targetCategory?: TraitCategory;
+    }
+  | {
+      type: 'USE_BONUS_ABILITY';
+      bonusId: string;
       targetPlayerId?: string;
       targetCategory?: TraitCategory;
     }

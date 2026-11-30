@@ -40,6 +40,7 @@ import {
   startGame,
   startRevealPhase,
   startVotingPhase,
+  useBonusTraitAbility,
   useSpecialCard,
   useTraitAbility,
 } from './game/engine';
@@ -193,6 +194,22 @@ export function App() {
             current,
             senderId,
             action.category,
+            action.targetPlayerId,
+            action.targetCategory
+          );
+          if (res.error) {
+            if (senderId === playerId) setErrorText(res.error);
+            else hostPeerRef.current?.sendToPlayer(senderId, { type: 'ERROR', message: res.error });
+            return;
+          }
+          syncAllViews(res.state);
+          break;
+        }
+        case 'USE_BONUS_ABILITY': {
+          const res = useBonusTraitAbility(
+            current,
+            senderId,
+            action.bonusId,
             action.targetPlayerId,
             action.targetCategory
           );
@@ -606,6 +623,9 @@ export function App() {
       }
       onUseTraitAbility={(category, targetPlayerId, targetCategory) =>
         dispatchAction({ type: 'USE_TRAIT_ABILITY', category, targetPlayerId, targetCategory })
+      }
+      onUseBonusAbility={(bonusId, targetPlayerId, targetCategory) =>
+        dispatchAction({ type: 'USE_BONUS_ABILITY', bonusId, targetPlayerId, targetCategory })
       }
       onCastVote={(targetPlayerId) =>
         dispatchAction({ type: 'CAST_VOTE', targetPlayerId })

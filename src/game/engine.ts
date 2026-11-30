@@ -1,6 +1,7 @@
 import {
   applyHarmToHealth,
   applyHealToHealth,
+  getBonusTraitAbility,
   getTraitAbility,
   isHealthyStatus,
 } from './abilities';
@@ -27,12 +28,14 @@ import {
   BunkerStats,
   ChatMessage,
   GameState,
+  PackId,
   Player,
   PlayerView,
   PublicPlayer,
   SurvivalEvaluation,
   TRAIT_LABELS,
   TRAIT_ORDER,
+  TraitAbilityInfo,
   TraitCard,
   TraitCategory,
   VoteDetail,
@@ -132,6 +135,7 @@ function createEmptyPlayer(
     bonusTraits: [],
     specialCards: [],
     usedTraitAbilities: [],
+    usedBonusAbilities: [],
     revealedThisRound: false,
     hasImmunity: false,
     voteWeight: 1,
@@ -155,6 +159,7 @@ const BOT_NAMES = [
 
 const EASTER_EGG_BOTS: Array<{
   name: string;
+  packs?: PackId[];
   traits: Partial<Record<TraitCategory, string>>;
 }> = [
   {
@@ -186,6 +191,7 @@ const EASTER_EGG_BOTS: Array<{
   },
   {
     name: 'Бот Геральт',
+    packs: ['fantasy'],
     traits: {
       profession: 'Ведьмак (школа Волка) (Мастер)',
       gear: 'Два клинка — стальной и серебряный',
@@ -200,6 +206,69 @@ const EASTER_EGG_BOTS: Array<{
       health: 'Реактор в груди (требует подзарядки) [Лёгкая стадия]',
       gear: 'Кейс с нано-бронёй и сваркой',
       fact: 'Гений, миллиардер, плейбой, филантроп',
+    },
+  },
+  {
+    name: 'Бот Эш',
+    packs: ['pokemon'],
+    traits: {
+      profession: 'Тренер покемонов Лиги Индиго (знает тактику боёв) (Практик)',
+      pocket: 'Покефлейта и потрёпанная кепка Лиги',
+      fact: 'Вечно остаётся 10-летним чемпионом в душе',
+    },
+  },
+  {
+    name: 'Бот Джесси',
+    packs: ['pokemon'],
+    traits: {
+      profession: 'Ветеран Команды R (карманные кражи и диверсии) (Мастер)',
+      pocket: 'Универсальная отмычка Команды R (кража и взлом)',
+      fact: 'Готовится к неприятностям и делает их вдвойне',
+    },
+  },
+  {
+    name: 'Бот Проф. Оук',
+    packs: ['pokemon'],
+    traits: {
+      profession: 'Исследователь лаборатории профессора Оука (Эксперт)',
+      pocket: 'Покедекс с базой данных по всем угрозам',
+      fact: 'Постоянно спрашивает, мальчик ты или девочка',
+    },
+  },
+  {
+    name: 'Бот Кахара',
+    packs: ['fear_hunger'],
+    traits: {
+      profession: 'Наёмник Кахара (подкован в бою и бросках монетки) (Опытный)',
+      pocket: 'Счастливая монетка Кахары (бросок судьбы 50/50)',
+      fact: 'Выиграл пять бросков монетки подряд против Смерти',
+    },
+  },
+  {
+    name: 'Бот Эн\'ки',
+    packs: ['fear_hunger'],
+    traits: {
+      profession: 'Тёмный жрец Энки (чтение томов и разведка тайн) (Эксперт)',
+      gear: 'Старинная книга заклинаний (разведка тайн)',
+      phobia: 'Никтофобия — панический ужас перед полной темнотой',
+    },
+  },
+  {
+    name: 'Бот Д\'Арсе',
+    packs: ['fear_hunger'],
+    traits: {
+      profession: 'Рыцарь Д’арс (тяжёлая броня, защита и честь) (Мастер)',
+      gear: 'Тяжёлый щит Рыцаря и латный нагрудник (защита)',
+      fact: 'Готова на всё ради своего капитана',
+    },
+  },
+  {
+    name: 'Бот Рагнвальд',
+    packs: ['fear_hunger'],
+    traits: {
+      profession: 'Варвар Рагнвальдр (охотник на чудовищ, атака) (Эксперт)',
+      gear: 'Двуручный топор северного варвара (атака)',
+      fact: 'Неутомимый бог ультра-насилия в подземельях',
     },
   },
 ];
@@ -218,7 +287,11 @@ export function addBotPlayer(
 
   const shouldSpawnEgg =
     forceEasterEgg === true || (forceEasterEgg !== false && Math.random() < 0.05);
-  const availableEggs = EASTER_EGG_BOTS.filter((e) => !usedNames.has(e.name));
+  const allAvailableEggs = EASTER_EGG_BOTS.filter((e) => !usedNames.has(e.name));
+  const packMatchingEggs = allAvailableEggs.filter(
+    (e) => !e.packs || e.packs.some((p) => state.settings.packs.includes(p))
+  );
+  const availableEggs = packMatchingEggs.length > 0 ? packMatchingEggs : allAvailableEggs;
 
   if (shouldSpawnEgg && availableEggs.length > 0) {
     const egg = availableEggs[Math.floor(Math.random() * availableEggs.length)];
@@ -420,6 +493,14 @@ export function formatRolledTrait(category: TraitCategory, rawValue: string): st
   return rawValue;
 }
 
+export function computeAutoBunkerSeats(playerCount: number, packs: PackId[]): number {
+  if (playerCount <= 1) return 1;
+  if (packs.includes('fear_hunger')) {
+    return Math.max(1, Math.floor(playerCount / 3));
+  }
+  return Math.max(1, Math.floor(playerCount / 2));
+}
+
 export function startGame(state: GameState): { state: GameState; error?: string } {
   if (state.players.length < 1) {
     return { state, error: 'В комнате должен быть хотя бы 1 игрок.' };
@@ -430,7 +511,7 @@ export function startGame(state: GameState): { state: GameState; error?: string 
       ? 1
       : state.settings.bunkerSeats > 0
         ? Math.min(state.settings.bunkerSeats, state.players.length - 1)
-        : Math.max(1, Math.floor(state.players.length / 2));
+        : computeAutoBunkerSeats(state.players.length, state.settings.packs);
 
   const adultIntensity = state.settings.adultIntensity ?? 'mixed';
   const pool = mergePacks(
@@ -438,7 +519,11 @@ export function startGame(state: GameState): { state: GameState; error?: string 
     state.settings.enableAdultContent,
     adultIntensity
   );
-  const specialPool = getSpecialCardPool(state.settings.enableAdultContent, adultIntensity);
+  const specialPool = getSpecialCardPool(
+    state.settings.enableAdultContent,
+    adultIntensity,
+    state.settings.packs
+  );
   const specialCount = Math.max(0, Math.min(5, state.settings.specialCardsPerPlayer ?? 2));
   const enabledSet = new Set<TraitCategory>(
     state.settings.enabledTraits && state.settings.enabledTraits.length > 0
@@ -461,6 +546,10 @@ export function startGame(state: GameState): { state: GameState; error?: string 
   for (const cat of TRAIT_ORDER) {
     shuffledPools[cat] = shuffle(pool.traits[cat]);
   }
+
+  const packSpecialTemplates = specialPool.filter((tpl) =>
+    tpl.packs?.some((pk) => state.settings.packs.includes(pk))
+  );
 
   const players: Player[] = state.players.map((p, idx) => {
     const traits = {} as Record<TraitCategory, TraitCard>;
@@ -488,20 +577,34 @@ export function startGame(state: GameState): { state: GameState; error?: string 
       }
     }
 
-    const bonusTraits: BonusTrait[] = (state.settings.customFields ?? []).map((cf, cfIdx) => ({
+    const packBonusTraits: BonusTrait[] = (pool.bonusFields ?? []).map((bf, bfIdx) => ({
+      id: `${p.id}-pbf-${bf.id}-${bfIdx}-${Date.now()}`,
+      label: bf.label,
+      value: bf.pool.length > 0 ? shuffle(bf.pool)[0] : 'Не указано',
+      revealed: false,
+    }));
+
+    const customBonusTraits: BonusTrait[] = (state.settings.customFields ?? []).map((cf, cfIdx) => ({
       id: `${p.id}-cf-${cfIdx}-${Date.now()}`,
       label: cf.label,
       value: cf.pool.length > 0 ? shuffle(cf.pool)[0] : 'Не указано',
       revealed: false,
     }));
 
+    const bonusTraits: BonusTrait[] = [...packBonusTraits, ...customBonusTraits];
+
     const seenTypes = new Set<string>();
     const cardTypes: typeof specialPool = [];
+    if (packSpecialTemplates.length > 0 && specialCount >= 1) {
+      const guaranteed = shuffle(packSpecialTemplates)[0];
+      seenTypes.add(guaranteed.type);
+      cardTypes.push(guaranteed);
+    }
     for (const tpl of shuffle(specialPool)) {
+      if (cardTypes.length >= specialCount) break;
       if (seenTypes.has(tpl.type)) continue;
       seenTypes.add(tpl.type);
       cardTypes.push(tpl);
-      if (cardTypes.length >= specialCount) break;
     }
     const specialCards = cardTypes.map((t, cIdx) =>
       createSpecialCard(t.type, `${p.id}-sc-${cIdx}-${Date.now()}`)
@@ -514,6 +617,7 @@ export function startGame(state: GameState): { state: GameState; error?: string 
       bonusTraits,
       specialCards,
       usedTraitAbilities: [],
+      usedBonusAbilities: [],
       revealedThisRound: false,
       hasImmunity: false,
       voteWeight: 1,
@@ -598,9 +702,14 @@ export function startGame(state: GameState): { state: GameState; error?: string 
     .filter(Boolean)
     .join(' + ');
 
+  const fhSeatNote =
+    state.settings.packs.includes('fear_hunger') && state.settings.bunkerSeats === 0
+      ? ' (жёсткий лимит F&H: ~1/3 группы)'
+      : '';
+
   next = addSystemChat(
     next,
-    `Наборы: ${activePackNames || 'Классический'}. Катастрофа: ${catastrophe.title}. Мест в бункере: ${capacity} из ${players.length}.`
+    `Наборы: ${activePackNames || 'Классический'}. Катастрофа: ${catastrophe.title}. Мест в бункере: ${capacity} из ${players.length}${fhSeatNote}.`
   );
   return { state: next };
 }
@@ -1662,6 +1771,263 @@ export function useSpecialCard(
       logText = `${player.name} объявил «${card.title}» — ${target.name} возвращается обратно в бункер!`;
       break;
     }
+
+    case 'masterball': {
+      const target = updatedPlayers.find(
+        (p) => p.id === targetPlayerId && p.id !== playerId && p.alive
+      );
+      if (!target) return { state, error: 'Выберите другого живого игрока.' };
+      const revealedBonus = target.bonusTraits.find((bt) => bt.revealed);
+      if (category && target.traits[category]?.revealed && !target.traits[category].removed) {
+        const copiedVal = target.traits[category].value;
+        updatedPlayers = updatedPlayers.map((p) =>
+          p.id === playerId
+            ? {
+                ...p,
+                traits: {
+                  ...p.traits,
+                  [category]: {
+                    ...p.traits[category],
+                    value: copiedVal,
+                    removed: false,
+                  },
+                },
+              }
+            : p
+        );
+        logText = `${player.name} бросил Мастербол и поймал «${TRAIT_LABELS[category]}» у ${target.name}: ${copiedVal}!`;
+      } else if (revealedBonus) {
+        const trophy: BonusTrait = {
+          id: uid('mb'),
+          label: `Трофей Мастербола (${revealedBonus.label})`,
+          value: revealedBonus.value,
+          revealed: true,
+        };
+        updatedPlayers = updatedPlayers.map((p) =>
+          p.id === playerId
+            ? { ...p, bonusTraits: [...p.bonusTraits, trophy] }
+            : p
+        );
+        logText = `${player.name} бросил Мастербол и переманил у ${target.name}: «${revealedBonus.value}»!`;
+      } else {
+        return {
+          state,
+          error: 'У цели нет вскрытой выбранной характеристики или вскрытого бонуса.',
+        };
+      }
+      break;
+    }
+
+    case 'rare_candy': {
+      const evo = applyEvolution(player);
+      updatedPlayers = updatedPlayers.map((p) => (p.id === playerId ? evo.player : p));
+      logText = `${player.name} использовал «${card.title}»: ${evo.summary}`;
+      break;
+    }
+
+    case 'pokecenter': {
+      const target = updatedPlayers.find((p) => p.id === (targetPlayerId || playerId) && p.alive);
+      if (!target) return { state, error: 'Выберите живого игрока.' };
+      updatedPlayers = updatedPlayers.map((p) =>
+        p.id === target.id
+          ? {
+              ...p,
+              traits: {
+                ...p.traits,
+                health: { ...p.traits.health, value: 'Полностью здоров' },
+              },
+            }
+          : p
+      );
+      logText = `${player.name} отправил ${target.name} в «${card.title}» — здоровье полностью восстановлено!`;
+      break;
+    }
+
+    case 'team_rocket': {
+      const target = updatedPlayers.find(
+        (p) => p.id === targetPlayerId && p.id !== playerId && p.alive
+      );
+      if (!target) return { state, error: 'Выберите другого живого игрока.' };
+      const hadPocket = !target.traits.pocket.removed;
+      const stolenValue = target.traits.pocket.value;
+      updatedPlayers = updatedPlayers.map((p) => {
+        if (p.id === target.id) {
+          return {
+            ...p,
+            voteWeight: 0,
+            traits: {
+              ...p.traits,
+              pocket: {
+                ...p.traits.pocket,
+                value: hadPocket ? 'Украдено Командой R' : p.traits.pocket.value,
+                revealed: true,
+              },
+            },
+          };
+        }
+        if (p.id === playerId && hadPocket) {
+          const trophy: BonusTrait = {
+            id: uid('tr'),
+            label: 'Трофей Команды R',
+            value: stolenValue,
+            revealed: true,
+          };
+          return { ...p, bonusTraits: [...p.bonusTraits, trophy] };
+        }
+        return p;
+      });
+      logText = hadPocket
+        ? `${player.name} устроил «${card.title}»: украл «${stolenValue}» у ${target.name} и заглушил его голос!`
+        : `${player.name} устроил «${card.title}» против ${target.name} и заглушил его голос!`;
+      break;
+    }
+
+    case 'fate_coin': {
+      const target = updatedPlayers.find(
+        (p) => p.id === targetPlayerId && p.id !== playerId && p.alive
+      );
+      if (!target) return { state, error: 'Выберите другого живого игрока.' };
+      const heads = Math.random() < 0.5;
+      const victim = heads ? target : player;
+      const nextHealth = applyHarmToHealth(victim.traits.health.value);
+      updatedPlayers = updatedPlayers.map((p) =>
+        p.id === victim.id
+          ? {
+              ...p,
+              voteWeight: 0,
+              traits: {
+                ...p.traits,
+                health: { ...p.traits.health, value: nextHealth, revealed: true },
+              },
+            }
+          : p
+      );
+      logText = heads
+        ? `${player.name} бросил «${card.title}» — ОРЁЛ! ${target.name} ранен (${nextHealth}) и теряет голос!`
+        : `${player.name} бросил «${card.title}» — РЕШКА! Монетка подвела: ${player.name} ранен (${nextHealth}) и теряет голос!`;
+      break;
+    }
+
+    case 'bone_saw': {
+      const target = updatedPlayers.find((p) => p.id === (targetPlayerId || playerId) && p.alive);
+      if (!target) return { state, error: 'Выберите живого игрока.' };
+      const curHealth = target.traits.health.value;
+      const nextHealth =
+        curHealth.includes('Тяжёлая стадия') || curHealth.includes('Средняя стадия') || curHealth.includes('Критическое')
+          ? curHealth
+              .replace(/\s*\(Критическое состояние\)/g, '')
+              .replace('Тяжёлая стадия', 'Лёгкая стадия')
+              .replace('Средняя стадия', 'Лёгкая стадия')
+          : 'Полностью здоров';
+      const phys = target.traits.physiology.value;
+      const nextPhys = phys.includes('Ампутирована конечность')
+        ? phys
+        : `${phys} (Ампутирована конечность костяной пилой)`;
+      updatedPlayers = updatedPlayers.map((p) =>
+        p.id === target.id
+          ? {
+              ...p,
+              traits: {
+                ...p.traits,
+                health: { ...p.traits.health, value: nextHealth },
+                physiology: { ...p.traits.physiology, value: nextPhys, revealed: true },
+              },
+            }
+          : p
+      );
+      logText = `${player.name} применил «${card.title}» на ${target.name}: болезнь отступила (${nextHealth}), но конечность ампутирована!`;
+      break;
+    }
+
+    case 'ritual_circle': {
+      const target = updatedPlayers.find((p) => p.id === (targetPlayerId || playerId) && p.alive);
+      if (!target) return { state, error: 'Выберите живого игрока.' };
+      const sacrificePool = TRAIT_ORDER.filter(
+        (cat) => !player.traits[cat].removed && cat !== 'health' && cat !== 'profession'
+      );
+      const fallbackPool = TRAIT_ORDER.filter((cat) => !player.traits[cat].removed);
+      const sacrificeCat = shuffle(sacrificePool.length > 0 ? sacrificePool : fallbackPool)[0];
+      if (!sacrificeCat) {
+        return { state, error: 'У вас не осталось характеристик для жертвоприношения.' };
+      }
+      updatedPlayers = updatedPlayers.map((p) => {
+        if (p.id === playerId) {
+          return {
+            ...p,
+            voteWeight: p.voteWeight + 2,
+            traits: {
+              ...p.traits,
+              [sacrificeCat]: { ...p.traits[sacrificeCat], removed: true, revealed: true },
+            },
+          };
+        }
+        if (p.id === target.id && target.id !== playerId) {
+          return {
+            ...p,
+            traits: {
+              ...p.traits,
+              health: {
+                ...p.traits.health,
+                value: applyHarmToHealth(p.traits.health.value),
+              },
+            },
+          };
+        }
+        return p;
+      });
+      logText =
+        target.id !== playerId
+          ? `${player.name} начертил «${card.title}»: пожертвовал «${TRAIT_LABELS[sacrificeCat]}» ради +2 к голосу и проклял ${target.name}!`
+          : `${player.name} начертил «${card.title}»: пожертвовал «${TRAIT_LABELS[sacrificeCat]}» ради +2 к весу голоса!`;
+      break;
+    }
+
+    case 'enlightenment_tome': {
+      const target = updatedPlayers.find(
+        (p) => p.id === targetPlayerId && p.id !== playerId && p.alive
+      );
+      if (!target) return { state, error: 'Выберите другого живого игрока.' };
+      const notes: string[] = [];
+      if (updatedBunker) {
+        const hiddenIdx = updatedBunker.cards.findIndex((c) => !c.revealed);
+        if (hiddenIdx !== -1) {
+          const revealedCard = updatedBunker.cards[hiddenIdx];
+          updatedBunker = applyBunkerCardEffect(
+            {
+              ...updatedBunker,
+              cards: updatedBunker.cards.map((c, i) =>
+                i === hiddenIdx ? { ...c, revealed: true } : c
+              ),
+            },
+            revealedCard
+          );
+          notes.push(`бункер: «${revealedCard.title}»`);
+        }
+      }
+      const hiddenCats = TRAIT_ORDER.filter(
+        (cat) => !target.traits[cat].revealed && !target.traits[cat].removed
+      );
+      if (hiddenCats.length > 0) {
+        const picked = shuffle(hiddenCats)[0];
+        updatedPlayers = updatedPlayers.map((p) =>
+          p.id === target.id
+            ? {
+                ...p,
+                traits: {
+                  ...p.traits,
+                  [picked]: { ...p.traits[picked], revealed: true },
+                },
+              }
+            : p
+        );
+        notes.push(`${target.name} (${TRAIT_LABELS[picked]}): ${target.traits[picked].value}`);
+      }
+      if (notes.length === 0) {
+        return { state, error: 'И карты бункера, и характеристики цели уже вскрыты.' };
+      }
+      logText = `${player.name} открыл «${card.title}» -> ${notes.join('; ')}.`;
+      break;
+    }
   }
 
   return {
@@ -1674,6 +2040,94 @@ export function useSpecialCard(
       },
       logText
     ),
+  };
+}
+
+const POKEMON_EVOLUTIONS: Array<{ match: string; evolved: string }> = [
+  { match: 'мэджикарп', evolved: 'Гярадос (Ярость морского дракона: атака цели)' },
+  { match: 'пикачу', evolved: 'Райчу (Мега-разряд: лишает цели голоса)' },
+  { match: 'сквиртл', evolved: 'Бластойз (Панцирь-щит: защита от изгнания)' },
+  { match: 'гастли', evolved: 'Генгар (Теневая разведка: вскрывает карту цели)' },
+  { match: 'бульбазавр', evolved: 'Венузавр (Лианы и споры: чинит угрозу бункера)' },
+  { match: 'чармандер', evolved: 'Чаризард (Дыхание дракона: наносит ранение цели)' },
+];
+
+const EEVEE_EVOLUTIONS = [
+  'Вапореон (Водный барьер: защита от изгнания)',
+  'Джолтеон (Молниеносный разряд: лишает цели голоса)',
+  'Флареон (Огненный шквал: наносит ранение цели)',
+  'Умбреон (Лунный взгляд: вскрывает карту цели)',
+];
+
+function applyEvolution(
+  player: Player,
+  bonusId?: string
+): { player: Player; summary: string } {
+  const targetBonus = bonusId
+    ? player.bonusTraits.find((b) => b.id === bonusId)
+    : player.bonusTraits.find((b) => {
+        const lower = b.value.toLowerCase();
+        return (
+          b.label.toLowerCase().includes('покемон') ||
+          lower.includes('иви') ||
+          POKEMON_EVOLUTIONS.some((e) => lower.includes(e.match))
+        );
+      });
+
+  if (targetBonus) {
+    const lower = targetBonus.value.toLowerCase();
+    let evolvedValue: string | null = null;
+    if (lower.includes('иви')) {
+      evolvedValue = shuffle(EEVEE_EVOLUTIONS)[0];
+    } else {
+      const found = POKEMON_EVOLUTIONS.find((e) => lower.includes(e.match));
+      if (found) evolvedValue = found.evolved;
+    }
+    if (evolvedValue) {
+      return {
+        player: {
+          ...player,
+          bonusTraits: player.bonusTraits.map((b) =>
+            b.id === targetBonus.id ? { ...b, value: evolvedValue!, revealed: true } : b
+          ),
+        },
+        summary: `${targetBonus.value} эволюционировал в «${evolvedValue}»!`,
+      };
+    }
+  }
+
+  // Fallback: upgrade profession tier or heal health
+  const prof = player.traits.profession;
+  if (!prof.removed) {
+    for (let i = 0; i < EXPERTISE_LEVELS.length - 1; i++) {
+      const curTier = EXPERTISE_LEVELS[i];
+      if (prof.value.includes(`(${curTier})`)) {
+        const nextProf = prof.value.replace(`(${curTier})`, `(${EXPERTISE_LEVELS[i + 1]})`);
+        return {
+          player: {
+            ...player,
+            traits: { ...player.traits, profession: { ...prof, value: nextProf } },
+          },
+          summary: `навык профессии повышен: ${nextProf}!`,
+        };
+      }
+    }
+  }
+
+  const healed = applyHealToHealth(player.traits.health.value);
+  if (healed) {
+    return {
+      player: {
+        ...player,
+        traits: { ...player.traits, health: { ...player.traits.health, value: healed } },
+      },
+      summary: `жизненные силы пробудились -> ${healed}!`,
+    };
+  }
+
+  return {
+    player: { ...player, voteWeight: player.voteWeight + 1 },
+    summary: 'уверенность выросла (+1 к весу голоса в раунде)!',
   };
 }
 
@@ -1706,7 +2160,7 @@ export function useTraitAbility(
     return { state, error: 'У этой характеристики нет активной способности.' };
   }
 
-  let updatedPlayers = state.players.map((p) =>
+  const updatedPlayers = state.players.map((p) =>
     p.id === playerId
       ? {
           ...p,
@@ -1718,6 +2172,86 @@ export function useTraitAbility(
         }
       : p
   );
+
+  return executeAbilityEffect(
+    state,
+    updatedPlayers,
+    player,
+    ability,
+    trait.value,
+    undefined,
+    targetPlayerId,
+    targetCategory
+  );
+}
+
+export function useBonusTraitAbility(
+  state: GameState,
+  playerId: string,
+  bonusId: string,
+  targetPlayerId?: string,
+  targetCategory?: TraitCategory
+): { state: GameState; error?: string } {
+  if (state.phase === 'lobby' || state.phase === 'game_over') {
+    return { state, error: 'Способности можно применять только во время игры.' };
+  }
+
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player || !player.alive) {
+    return { state, error: 'Выбывший игрок не может применять способности.' };
+  }
+
+  if (player.usedBonusAbilities?.includes(bonusId)) {
+    return { state, error: 'Способность этой бонусной карты уже использована.' };
+  }
+
+  const bonus = player.bonusTraits.find((b) => b.id === bonusId);
+  if (!bonus) {
+    return { state, error: 'Дополнительное поле не найдено.' };
+  }
+
+  const ability = getBonusTraitAbility(bonus.label, bonus.value);
+  if (!ability) {
+    return { state, error: 'У этой карточки нет активной способности.' };
+  }
+
+  const updatedPlayers = state.players.map((p) =>
+    p.id === playerId
+      ? {
+          ...p,
+          usedBonusAbilities: [...(p.usedBonusAbilities ?? []), bonusId],
+          bonusTraits: p.bonusTraits.map((b) =>
+            b.id === bonusId ? { ...b, revealed: true } : b
+          ),
+        }
+      : p
+  );
+
+  return executeAbilityEffect(
+    state,
+    updatedPlayers,
+    player,
+    ability,
+    bonus.value,
+    bonusId,
+    targetPlayerId,
+    targetCategory
+  );
+}
+
+function executeAbilityEffect(
+  state: GameState,
+  initialPlayers: Player[],
+  player: Player,
+  ability: TraitAbilityInfo,
+  sourceLabel: string,
+  sourceBonusId?: string,
+  targetPlayerId?: string,
+  targetCategory?: TraitCategory
+): { state: GameState; error?: string } {
+  const playerId = player.id;
+  const trait = { value: sourceLabel };
+  let updatedPlayers = initialPlayers;
   let updatedBunker = state.bunker;
   let logText = `${player.name} применил способность «${ability.title}».`;
   const pool = mergePacks(state.settings.packs, state.settings.enableAdultContent, state.settings.adultIntensity ?? 'mixed');
@@ -2033,6 +2567,51 @@ export function useTraitAbility(
       logText = `${player.name} («${trait.value}») вызвал мутацию здоровья у ${target.name} -> ${nextHealth}!`;
       break;
     }
+
+    case 'coin_flip': {
+      const heads = Math.random() < 0.5;
+      const actor = updatedPlayers.find((p) => p.id === playerId) ?? player;
+      if (heads) {
+        const healed = applyHealToHealth(actor.traits.health.value);
+        updatedPlayers = updatedPlayers.map((p) =>
+          p.id === playerId
+            ? {
+                ...p,
+                hasImmunity: true,
+                traits: healed
+                  ? { ...p.traits, health: { ...p.traits.health, value: healed } }
+                  : p.traits,
+              }
+            : p
+        );
+        logText = healed
+          ? `${player.name} («${trait.value}») бросил монетку — ОРЁЛ! Неприкосновенность в раунде и лечение -> ${healed}!`
+          : `${player.name} («${trait.value}») бросил монетку — ОРЁЛ! Неприкосновенность на этот раунд!`;
+      } else {
+        const nextHealth = applyHarmToHealth(actor.traits.health.value);
+        updatedPlayers = updatedPlayers.map((p) =>
+          p.id === playerId
+            ? {
+                ...p,
+                traits: {
+                  ...p.traits,
+                  health: { ...p.traits.health, value: nextHealth },
+                },
+              }
+            : p
+        );
+        logText = `${player.name} («${trait.value}») бросил монетку — РЕШКА! Судьба отвернулась: ${nextHealth}.`;
+      }
+      break;
+    }
+
+    case 'evolve_self': {
+      const actor = updatedPlayers.find((p) => p.id === playerId) ?? player;
+      const evo = applyEvolution(actor, sourceBonusId);
+      updatedPlayers = updatedPlayers.map((p) => (p.id === playerId ? evo.player : p));
+      logText = `${player.name} («${trait.value}») активировал эволюцию: ${evo.summary}`;
+      break;
+    }
   }
 
   return {
@@ -2309,6 +2888,8 @@ export function evaluateBunkerSurvival(
     }
     for (const bt of p.revealedBonusTraits) {
       allTraitTexts.push(bt.value.toLowerCase());
+      const bonusAb = getBonusTraitAbility(bt.label, bt.value);
+      if (bonusAb) abilityKinds.add(bonusAb.kind);
     }
   }
 
@@ -2447,7 +3028,8 @@ export function evaluateBunkerSurvival(
     statBonus = Math.round((avgStats - 55) * 0.25);
   }
 
-  let score = 68 + Math.min(32, resolvedThreats.length * 8) + statBonus - unresolvedIssues.length * 18;
+  const issuePenalty = survivors.length <= 2 ? 12 : 18;
+  let score = 68 + Math.min(32, resolvedThreats.length * 8) + statBonus - unresolvedIssues.length * issuePenalty;
   score = Math.max(0, Math.min(100, score));
 
   let status: SurvivalEvaluation['status'];
@@ -2508,9 +3090,21 @@ export function runBotTurn(state: GameState): { state: GameState; acted: boolean
       nextState = startDiscussionPhase(nextState);
     }
 
-    // Try using one helpful already-revealed ability if available
-    const updatedBot = nextState.players.find((p) => p.id === bot.id && p.alive);
+    // Occasionally reveal a hidden pack/bonus trait and try using one helpful ability
+    let updatedBot = nextState.players.find((p) => p.id === bot.id && p.alive);
     if (updatedBot && nextState.phase !== 'game_over') {
+      const hiddenBonus = updatedBot.bonusTraits.find((b) => !b.revealed);
+      if (hiddenBonus && Math.random() < 0.45) {
+        const revBonus = revealBonusTrait(nextState, updatedBot.id, hiddenBonus.id);
+        if (!revBonus.error) {
+          nextState = revBonus.state;
+          updatedBot = nextState.players.find((p) => p.id === bot.id && p.alive);
+        }
+      }
+    }
+
+    if (updatedBot && nextState.phase !== 'game_over') {
+      let usedAnyAbility = false;
       for (const cat of TRAIT_ORDER) {
         const t = updatedBot.traits[cat];
         if (!t.revealed || t.removed || updatedBot.usedTraitAbilities.includes(cat)) continue;
@@ -2523,7 +3117,10 @@ export function runBotTurn(state: GameState): { state: GameState; acted: boolean
             nextState.bunker.rooms.some((r) => r.status !== 'ok');
           if (hasWork) {
             const res = useTraitAbility(nextState, updatedBot.id, cat);
-            if (!res.error) nextState = res.state;
+            if (!res.error) {
+              nextState = res.state;
+              usedAnyAbility = true;
+            }
             break;
           }
         } else if (ability.kind === 'heal') {
@@ -2532,13 +3129,61 @@ export function runBotTurn(state: GameState): { state: GameState; acted: boolean
           );
           if (sickTarget) {
             const res = useTraitAbility(nextState, updatedBot.id, cat, sickTarget.id);
+            if (!res.error) {
+              nextState = res.state;
+              usedAnyAbility = true;
+            }
+            break;
+          }
+        } else if (
+          ability.kind === 'protect' ||
+          ability.kind === 'boost_vote' ||
+          ability.kind === 'craft_bonus' ||
+          ability.kind === 'evolve_self'
+        ) {
+          const res = useTraitAbility(nextState, updatedBot.id, cat, updatedBot.id);
+          if (!res.error) {
+            nextState = res.state;
+            usedAnyAbility = true;
+          }
+          break;
+        }
+      }
+
+      if (!usedAnyAbility) {
+        for (const bt of updatedBot.bonusTraits) {
+          if (!bt.revealed || updatedBot.usedBonusAbilities?.includes(bt.id)) continue;
+          const bAbility = getBonusTraitAbility(bt.label, bt.value);
+          if (!bAbility) continue;
+
+          if (bAbility.kind === 'repair_bunker' && nextState.bunker) {
+            const hasWork =
+              nextState.bunker.cards.some((c) => c.revealed && c.isThreat) ||
+              nextState.bunker.rooms.some((r) => r.status !== 'ok');
+            if (hasWork) {
+              const res = useBonusTraitAbility(nextState, updatedBot.id, bt.id);
+              if (!res.error) nextState = res.state;
+              break;
+            }
+          } else if (bAbility.kind === 'heal') {
+            const sickTarget = nextState.players.find(
+              (p) => p.alive && !isHealthyStatus(p.traits.health.value)
+            );
+            if (sickTarget) {
+              const res = useBonusTraitAbility(nextState, updatedBot.id, bt.id, sickTarget.id);
+              if (!res.error) nextState = res.state;
+              break;
+            }
+          } else if (
+            bAbility.kind === 'protect' ||
+            bAbility.kind === 'boost_vote' ||
+            bAbility.kind === 'craft_bonus' ||
+            bAbility.kind === 'evolve_self'
+          ) {
+            const res = useBonusTraitAbility(nextState, updatedBot.id, bt.id, updatedBot.id);
             if (!res.error) nextState = res.state;
             break;
           }
-        } else if (ability.kind === 'protect' || ability.kind === 'boost_vote' || ability.kind === 'craft_bonus') {
-          const res = useTraitAbility(nextState, updatedBot.id, cat, updatedBot.id);
-          if (!res.error) nextState = res.state;
-          break;
         }
       }
     }

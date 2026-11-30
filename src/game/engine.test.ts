@@ -12,6 +12,7 @@ import {
   addBotPlayer,
   addOrReconnectPlayer,
   castVote,
+  computeAutoBunkerSeats,
   computeKicksSchedule,
   createInitialState,
   evaluateBunkerSurvival,
@@ -26,6 +27,7 @@ import {
   startGame,
   startRevealPhase,
   startVotingPhase,
+  useBonusTraitAbility,
   useSpecialCard,
   useTraitAbility,
 } from './engine';
@@ -675,5 +677,192 @@ describe('Bunker game engine', () => {
       expect(p.traits.physiology.value).not.toBe('—');
       expect(p.traits.biology.value.toLowerCase()).toMatch(/(плодовит|бесплод|беременна)/);
     }
+  });
+
+  it('supports pokemon and fear_hunger packs, bonusFields, and pack-exclusive special filtering', () => {
+    expect(ALL_PACKS.pokemon).toBeDefined();
+    expect(ALL_PACKS.fear_hunger).toBeDefined();
+
+    const pokeMerged = mergePacks(['pokemon'], false);
+    expect(pokeMerged.bonusFields?.some((bf) => bf.id === 'pokemon_partner')).toBe(true);
+    expect(pokeMerged.catastrophes.length).toBeGreaterThanOrEqual(6);
+
+    const fhMerged = mergePacks(['fear_hunger'], true, 'only');
+    expect(fhMerged.bonusFields?.some((bf) => bf.id === 'fh_god_mark')).toBe(true);
+
+    const pokeSpecials = getSpecialCardPool(false, 'mixed', ['pokemon']).map((s) => s.type);
+    expect(pokeSpecials).toContain('masterball');
+    expect(pokeSpecials).toContain('rare_candy');
+    expect(pokeSpecials).not.toContain('fate_coin');
+
+    const fhSpecials = getSpecialCardPool(false, 'mixed', ['fear_hunger']).map((s) => s.type);
+    expect(fhSpecials).toContain('fate_coin');
+    expect(fhSpecials).toContain('bone_saw');
+    expect(fhSpecials).not.toContain('masterball');
+  });
+
+  it('reduces auto bunker seats to floor(N / 3) for fear_hunger while respecting manual override', () => {
+    expect(computeAutoBunkerSeats(6, ['classic'])).toBe(3);
+    expect(computeAutoBunkerSeats(6, ['fear_hunger'])).toBe(2);
+    expect(computeAutoBunkerSeats(5, ['fear_hunger'])).toBe(1);
+    expect(computeAutoBunkerSeats(9, ['fear_hunger'])).toBe(3);
+
+    let state = createInitialState('FHCAP', 'p1', 'Хост');
+    for (let i = 2; i <= 6; i++) {
+      state = addOrReconnectPlayer(state, `p${i}`, `Игрок ${i}`).state;
+    }
+    state = {
+      ...state,
+      settings: {
+        ...state.settings,
+        packs: ['fear_hunger'],
+        bunkerSeats: 0,
+      },
+    };
+    const autoStarted = startGame(state);
+    expect(autoStarted.error).toBeUndefined();
+    expect(autoStarted.state.bunker?.capacity).toBe(2);
+    expect(autoStarted.state.players[0].bonusTraits.some((b) => b.label === 'Метка Древнего бога')).toBe(true);
+
+    const manualStarted = startGame({
+      ...state,
+      settings: { ...state.settings, bunkerSeats: 4 },
+    });
+    expect(manualStarted.state.bunker?.capacity).toBe(4);
+  });
+
+  it('activates bonus trait abilities and evolves Magikarp into Gyarados via rare_candy or ability', () => {
+    let state = createInitialState('POKE1', 'p1', 'Эш');
+    state = addOrReconnectPlayer(state, 'p2', 'Мисти').state;
+    state = addOrReconnectPlayer(state, 'p3', 'Брок').state;
+    state = {
+      ...state,
+      settings: { ...state.settings, packs: ['pokemon'] },
+    };
+    state = startGame(state).state;
+
+    const karpBonusId = 'bonus-karp';
+    const chanseyBonusId = 'bonus-chansey';
+    state = {
+      ...state,
+      phase: 'discussion',
+      players: state.players.map((p) => {
+        if (p.id === 'p1') {
+          return {
+            ...p,
+            bonusTraits: [
+              {
+                id: karpBonusId,
+                label: 'Покемон-напарник',
+                value: 'Мэджикарп (Бесполезный всплеск — шанс эволюции в Гярадоса!)',
+                revealed: false,
+              },
+            ],
+            specialCards: [createSpecialCard('rare_candy', 'sc-candy')],
+          };
+        }
+        if (p.id === 'p2') {
+          return {
+            ...p,
+            traits: {
+              ...p.traits,
+              health: { ...p.traits.health, value: 'Перелом руки [Средняя стадия]' },
+            },
+            bonusTraits: [
+              {
+                id: chanseyBonusId,
+                label: 'Покемон-напарник',
+                value: 'Чанси (Яйцо лечения: снижает стадию болезни)',
+                revealed: true,
+              },
+            ],
+          };
+        }
+        return p;
+      }),
+    };
+
+    const evoRes = useBonusTraitAbility(state, 'p1', karpBonusId);
+    expect(evoRes.error).toBeUndefined();
+    const p1AfterEvo = evoRes.state.players.find((p) => p.id === 'p1')!;
+    expect(p1AfterEvo.bonusTraits[0].value).toContain('Гярадос');
+    expect(p1AfterEvo.bonusTraits[0].revealed).toBe(true);
+    expect(p1AfterEvo.usedBonusAbilities).toContain(karpBonusId);
+
+    const healRes = useBonusTraitAbility(evoRes.state, 'p2', chanseyBonusId, 'p2');
+    expect(healRes.error).toBeUndefined();
+    expect(healRes.state.players.find((p) => p.id === 'p2')!.traits.health.value).toContain('Лёгкая стадия');
+  });
+
+  it('handles bone_saw amputation, fate_coin, and softened survival verdict for 1-2 F&H survivors', () => {
+    let state = createInitialState('FHSP1', 'p1', 'Кахара');
+    state = addOrReconnectPlayer(state, 'p2', 'Энки').state;
+    state = {
+      ...state,
+      settings: { ...state.settings, packs: ['fear_hunger'] },
+    };
+    state = startGame(state).state;
+
+    state = {
+      ...state,
+      phase: 'discussion',
+      players: state.players.map((p) => {
+        if (p.id === 'p1') {
+          return {
+            ...p,
+            traits: {
+              ...p.traits,
+              health: { ...p.traits.health, value: 'Гангрена ноги [Тяжёлая стадия]' },
+              physiology: { ...p.traits.physiology, value: 'Жилистый наёмник' },
+            },
+            specialCards: [
+              createSpecialCard('bone_saw', 'sc-saw'),
+              createSpecialCard('fate_coin', 'sc-coin'),
+            ],
+          };
+        }
+        return { ...p, alive: true };
+      }),
+    };
+
+    const sawRes = useSpecialCard(state, 'p1', 'sc-saw', 'p1');
+    expect(sawRes.error).toBeUndefined();
+    const p1Saw = sawRes.state.players.find((p) => p.id === 'p1')!;
+    expect(p1Saw.traits.health.value).toContain('Лёгкая стадия');
+    expect(p1Saw.traits.physiology.value).toContain('Ампутирована конечность');
+
+    const coinRes = useSpecialCard(sawRes.state, 'p1', 'sc-coin', 'p2');
+    expect(coinRes.error).toBeUndefined();
+
+    const evalRes = evaluateBunkerSurvival({
+      catastrophe: coinRes.state.catastrophe,
+      bunker: coinRes.state.bunker,
+      players: [
+        {
+          id: 'p1',
+          name: 'Кахара',
+          isHost: true,
+          connected: true,
+          alive: true,
+          revealedTraits: {
+            profession: 'Наёмник (Эксперт)',
+            health: 'Полностью здоров',
+          },
+          revealedBonusTraits: [
+            {
+              id: 'b1',
+              label: 'Метка Древнего бога',
+              value: 'Аффинити с Сильвиан (Дары плоти: исцеление ран)',
+            },
+          ],
+          removedCategories: [],
+          revealedCount: 2,
+          revealedThisRound: true,
+          hasImmunity: false,
+          silenced: false,
+        },
+      ],
+    });
+    expect(['survived', 'losses']).toContain(evalRes.status);
   });
 });
