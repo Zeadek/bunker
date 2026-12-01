@@ -460,12 +460,21 @@ function applyBunkerCardEffect(bunker: BunkerInfo, card: BunkerCard): BunkerInfo
 
 export function formatRolledTrait(category: TraitCategory, rawValue: string): string {
   if (category === 'profession') {
+    if (/\((Новичок|Любитель|Практик|Опытный|Мастер|Эксперт)\)/i.test(rawValue)) {
+      return rawValue;
+    }
     const level = EXPERTISE_LEVELS[randInt(0, EXPERTISE_LEVELS.length - 1)];
     return `${rawValue} (${level})`;
   }
 
   if (category === 'biology') {
     const lower = rawValue.toLowerCase();
+    const hasAge = /\d+\s*(лет|год|года)\b/i.test(rawValue);
+    const hasFertility = /(плодовит|бесплод|беременна)/i.test(lower);
+    if (hasAge && hasFertility) {
+      return rawValue;
+    }
+
     const isFemale = lower.includes('женщина');
     const isLongLived =
       lower.includes('эльф') ||
@@ -482,7 +491,11 @@ export function formatRolledTrait(category: TraitCategory, rawValue: string): st
     } else {
       fertility = isFemale ? 'бесплодна' : 'бесплоден';
     }
-    return `${rawValue}, ${age} лет (${fertility})`;
+
+    if (hasAge) {
+      return `${rawValue} (${fertility})`;
+    }
+    return hasFertility ? `${rawValue}, ${age} лет` : `${rawValue}, ${age} лет (${fertility})`;
   }
 
   if (category === 'health' && !isHealthyStatus(rawValue)) {
