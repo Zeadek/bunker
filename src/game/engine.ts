@@ -458,6 +458,33 @@ function applyBunkerCardEffect(bunker: BunkerInfo, card: BunkerCard): BunkerInfo
   return adjustBunkerStats(bunker, delta);
 }
 
+function pluralYears(age: number): string {
+  const mod100 = age % 100;
+  const mod10 = age % 10;
+  if (mod100 >= 11 && mod100 <= 14) return 'лет';
+  if (mod10 === 1) return 'год';
+  if (mod10 >= 2 && mod10 <= 4) return 'года';
+  return 'лет';
+}
+
+function ageBiologyValue(bio: string, deltaYears = 20): { nextBio: string; ageLabel: string } {
+  const match = bio.match(/(\d+)\s*(лет|года|год)(?=$|[\s,.;:!?)])/i);
+  if (match) {
+    const oldAge = Number(match[1]);
+    const newAge = oldAge + deltaYears;
+    const nextBio = bio.replace(match[0], `${newAge} ${pluralYears(newAge)}`);
+    return { nextBio, ageLabel: `${oldAge} → ${newAge}` };
+  }
+  return {
+    nextBio: `${bio} (постарел на ${deltaYears} лет)`,
+    ageLabel: `+${deltaYears} лет`,
+  };
+}
+
+function healthChangeSuffix(target: Player, nextHealth: string): string {
+  return target.traits.health.revealed ? ` -> ${nextHealth}` : ' (состояние здоровья скрыто)';
+}
+
 export function formatRolledTrait(category: TraitCategory, rawValue: string): string {
   if (category === 'profession') {
     if (/\((Новичок|Любитель|Практик|Опытный|Мастер|Эксперт)\)/i.test(rawValue)) {
@@ -1254,7 +1281,7 @@ export function useSpecialCard(
             }
           : p
       );
-      logText = `${player.name} применил «${card.title}» на ${target.name} -> ${nextHealth}!`;
+      logText = `${player.name} применил «${card.title}» на ${target.name}${healthChangeSuffix(target, nextHealth)}!`;
       break;
     }
 
@@ -1750,7 +1777,9 @@ export function useSpecialCard(
         }
         return p;
       });
-      logText = `${player.name} провернул «${card.title}» с ${target.name}: ${player.name} полностью здоров, а у ${target.name} осложнение (${nextTargetHealth})!`;
+      const selfHealthNote = player.traits.health.revealed ? 'полностью здоров' : 'подлечился';
+      const targetHealthNote = target.traits.health.revealed ? ` (${nextTargetHealth})` : '';
+      logText = `${player.name} провернул «${card.title}» с ${target.name}: ${player.name} ${selfHealthNote}, а у ${target.name} осложнение${targetHealthNote}!`;
       break;
     }
 
@@ -1951,29 +1980,25 @@ export function useSpecialCard(
             }
           : p
       );
-      logText = `${player.name} применил «${card.title}» на ${target.name}: болезнь отступила (${nextHealth}), но конечность ампутирована!`;
+      const sawHealthNote = target.traits.health.revealed ? ` (${nextHealth})` : '';
+      logText = `${player.name} применил «${card.title}» на ${target.name}: болезнь отступила${sawHealthNote}, но конечность ампутирована!`;
       break;
     }
 
     case 'ritual_circle': {
       const target = updatedPlayers.find((p) => p.id === (targetPlayerId || playerId) && p.alive);
       if (!target) return { state, error: 'Выберите живого игрока.' };
-      const sacrificePool = TRAIT_ORDER.filter(
-        (cat) => !player.traits[cat].removed && cat !== 'health' && cat !== 'profession'
-      );
-      const fallbackPool = TRAIT_ORDER.filter((cat) => !player.traits[cat].removed);
-      const sacrificeCat = shuffle(sacrificePool.length > 0 ? sacrificePool : fallbackPool)[0];
-      if (!sacrificeCat) {
-        return { state, error: 'У вас не осталось характеристик для жертвоприношения.' };
-      }
+      const aged = ageBiologyValue(player.traits.biology.value, 20);
       updatedPlayers = updatedPlayers.map((p) => {
         if (p.id === playerId) {
           return {
             ...p,
-            voteWeight: p.voteWeight + 2,
+            voteWeight: p.voteWeight + 1,
             traits: {
               ...p.traits,
-              [sacrificeCat]: { ...p.traits[sacrificeCat], removed: true, revealed: true },
+              biology: p.traits.biology.removed
+                ? p.traits.biology
+                : { ...p.traits.biology, value: aged.nextBio },
             },
           };
         }
@@ -1991,10 +2016,11 @@ export function useSpecialCard(
         }
         return p;
       });
+      const bioRevealNote = player.traits.biology.revealed ? ` (${aged.ageLabel} лет)` : '';
       logText =
         target.id !== playerId
-          ? `${player.name} начертил «${card.title}»: пожертвовал «${TRAIT_LABELS[sacrificeCat]}» ради +2 к голосу и проклял ${target.name}!`
-          : `${player.name} начертил «${card.title}»: пожертвовал «${TRAIT_LABELS[sacrificeCat]}» ради +2 к весу голоса!`;
+          ? `${player.name} начертил «${card.title}»: постарел${bioRevealNote} ради +1 к голосу и проклял ${target.name}!`
+          : `${player.name} начертил «${card.title}»: постарел${bioRevealNote} ради +1 к весу голоса!`;
       break;
     }
 
@@ -2294,7 +2320,7 @@ function executeAbilityEffect(
             }
           : p
       );
-      logText = `${player.name} («${trait.value}») подлечил игрока ${target.name} -> ${healedHealth}!`;
+      logText = `${player.name} («${trait.value}») подлечил игрока ${target.name}${healthChangeSuffix(target, healedHealth)}!`;
       break;
     }
 
@@ -2315,7 +2341,7 @@ function executeAbilityEffect(
             }
           : p
       );
-      logText = `${player.name} применил «${trait.value}» против ${target.name} -> ${nextHealth}!`;
+      logText = `${player.name} применил «${trait.value}» против ${target.name}${healthChangeSuffix(target, nextHealth)}!`;
       break;
     }
 
@@ -2343,7 +2369,7 @@ function executeAbilityEffect(
             }
           : p
       );
-      logText = `${player.name} («${trait.value}») заразил ${target.name} -> ${nextHealth}!`;
+      logText = `${player.name} («${trait.value}») заразил ${target.name}${healthChangeSuffix(target, nextHealth)}!`;
       break;
     }
 
@@ -2580,7 +2606,7 @@ function executeAbilityEffect(
             }
           : p
       );
-      logText = `${player.name} («${trait.value}») вызвал мутацию здоровья у ${target.name} -> ${nextHealth}!`;
+      logText = `${player.name} («${trait.value}») вызвал мутацию здоровья у ${target.name}${healthChangeSuffix(target, nextHealth)}!`;
       break;
     }
 
@@ -2601,7 +2627,7 @@ function executeAbilityEffect(
             : p
         );
         logText = healed
-          ? `${player.name} («${trait.value}») бросил монетку — ОРЁЛ! Неприкосновенность в раунде и лечение -> ${healed}!`
+          ? `${player.name} («${trait.value}») бросил монетку — ОРЁЛ! Неприкосновенность в раунде и лечение${actor.traits.health.revealed ? ` -> ${healed}` : ''}!`
           : `${player.name} («${trait.value}») бросил монетку — ОРЁЛ! Неприкосновенность на этот раунд!`;
       } else {
         const nextHealth = applyHarmToHealth(actor.traits.health.value);
@@ -2616,7 +2642,7 @@ function executeAbilityEffect(
               }
             : p
         );
-        logText = `${player.name} («${trait.value}») бросил монетку — РЕШКА! Судьба отвернулась: ${nextHealth}.`;
+        logText = `${player.name} («${trait.value}») бросил монетку — РЕШКА! Судьба отвернулась${actor.traits.health.revealed ? `: ${nextHealth}` : ' (получено ранение)'}.`;
       }
       break;
     }

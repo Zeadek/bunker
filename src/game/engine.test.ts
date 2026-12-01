@@ -876,4 +876,64 @@ describe('Bunker game engine', () => {
     });
     expect(['survived', 'losses']).toContain(evalRes.status);
   });
+
+  it('ages player (+20) and grants +1 vote via ritual_circle, and hides unrevealed health in chat logs', () => {
+    let state = createInitialState('RIT01', 'p1', 'Маг');
+    state = addOrReconnectPlayer(state, 'p2', 'Жертва').state;
+    state = startGame(state).state;
+
+    state = {
+      ...state,
+      phase: 'discussion',
+      players: state.players.map((p) => {
+        if (p.id === 'p1') {
+          return {
+            ...p,
+            traits: {
+              ...p.traits,
+              biology: { ...p.traits.biology, value: 'Мужчина, 25 лет (плодовитый)', revealed: false },
+              profession: { ...p.traits.profession, value: 'Хирург (Мастер)', revealed: true },
+            },
+            specialCards: [createSpecialCard('ritual_circle', 'sc-rit')],
+          };
+        }
+        return {
+          ...p,
+          traits: {
+            ...p.traits,
+            health: { ...p.traits.health, value: 'Перелом ребра [Лёгкая стадия]', revealed: false },
+          },
+          specialCards: [createSpecialCard('harm_virus', 'sc-hv')],
+        };
+      }),
+    };
+
+    const ritRes = useSpecialCard(state, 'p1', 'sc-rit', 'p1');
+    expect(ritRes.error).toBeUndefined();
+    const p1After = ritRes.state.players.find((p) => p.id === 'p1')!;
+    expect(p1After.voteWeight).toBe(2);
+    expect(p1After.traits.biology.value).toBe('Мужчина, 45 лет (плодовитый)');
+    expect(p1After.traits.biology.removed).toBeFalsy();
+
+    const p1HiddenHealth = {
+      ...ritRes.state,
+      players: ritRes.state.players.map((p) =>
+        p.id === 'p1'
+          ? {
+              ...p,
+              traits: {
+                ...p.traits,
+                health: { ...p.traits.health, value: 'Гангрена [Средняя стадия]', revealed: false },
+              },
+            }
+          : p
+      ),
+    };
+    const hvTargetRes = useSpecialCard(p1HiddenHealth, 'p2', 'sc-hv', 'p1');
+    expect(hvTargetRes.error).toBeUndefined();
+    const lastMsg = hvTargetRes.state.chat[hvTargetRes.state.chat.length - 1]?.text ?? '';
+    expect(lastMsg).not.toContain('Гангрена');
+    expect(lastMsg).not.toContain('Тяжёлая стадия');
+    expect(lastMsg).toContain('состояние здоровья скрыто');
+  });
 });

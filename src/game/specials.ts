@@ -243,7 +243,7 @@ export const SPECIAL_CARD_TEMPLATES: Array<Omit<SpecialCard, 'id' | 'used'>> = [
     type: 'ritual_circle',
     title: 'Ритуальный круг',
     description:
-      'Жертвует одну вашу характеристику ради +2 к весу голоса (или проклинает выбранную цель).',
+      'Вы стареете на 20 лет, но получаете +1 к весу голоса (а если выбран другой игрок — он также получает ранение).',
     packs: ['fear_hunger'],
     needsTargetPlayer: true,
     allowSelfTarget: true,
