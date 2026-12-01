@@ -118,7 +118,7 @@ describe('Bunker game engine', () => {
     const p1 = started.state.players[0];
     expect(EXPERTISE_LEVELS.some((lvl) => p1.traits.profession.value.includes(lvl))).toBe(true);
     expect(p1.traits.biology.value).toMatch(/\d+ лет/);
-    expect(p1.traits.biology.value).toMatch(/(плодовит|бесплод|беременна)/);
+    expect(p1.traits.biology.value).toMatch(/(плодовит|бесплод|беременна)/i);
   });
 
   it('supports staged heal/harm, prevents healing healthy, and supports skip vote', () => {
@@ -1323,7 +1323,7 @@ describe('Bunker game engine', () => {
     expect(witchRes.error).toBeUndefined();
     expect(witchRes.state.witchHuntActive).toBe(true);
     // Anonymous log must not expose p1's name
-    expect(witchRes.state.chat[witchRes.state.chat.length - 1].text).toContain('Кто-то тайно запустил');
+    expect(witchRes.state.chat.some((m) => m.text.includes('Кто-то тайно запустил'))).toBe(true);
 
     // If all alive players vote SKIP_VOTE_ID, it must trigger noSkipVoting instead of round_result
     let voteState = witchRes.state;

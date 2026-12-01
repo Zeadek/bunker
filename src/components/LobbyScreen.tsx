@@ -72,7 +72,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const togglePack = (packId: PackId) => {
     const current = view.settings.packs;
     const exists = current.includes(packId);
-    if (exists && current.length <= 1) return;
     const nextPacks = exists ? current.filter((id) => id !== packId) : [...current, packId];
     onUpdateSettings({ ...view.settings, packs: nextPacks });
   };
@@ -264,7 +263,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <button
                 className="btn btn-primary"
                 style={{ width: '100%', padding: '14px 16px', fontSize: 15 }}
-                disabled={view.players.length < 1}
+                disabled={view.players.length < 1 || view.settings.packs.length === 0}
+                title={view.settings.packs.length === 0 ? 'Выберите хотя бы один набор карточек' : undefined}
                 onClick={onStartGame}
               >
                 <Play size={18} />
@@ -676,10 +676,12 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   <div
                     key={pack.id}
                     className="card-subtle"
+                    onClick={() => isHost && togglePack(pack.id)}
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 8,
+                      cursor: isHost ? 'pointer' : 'default',
                       borderColor: selected ? 'var(--amber)' : 'var(--border)',
                       background: selected ? 'var(--amber-dim)' : 'var(--surface-2)',
                     }}
@@ -691,7 +693,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                           type="button"
                           className="btn btn-outline"
                           style={{ padding: '5px 10px', fontSize: 12 }}
-                          onClick={() => {
+                          onClick={(e) => {
+                            e.stopPropagation();
                             setInspectTab('profession');
                             setInspectPack(pack);
                           }}
@@ -703,7 +706,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                             type="button"
                             className={`btn ${selected ? 'btn-primary' : 'btn-outline'}`}
                             style={{ padding: '5px 12px', fontSize: 12 }}
-                            onClick={() => togglePack(pack.id)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              togglePack(pack.id);
+                            }}
                           >
                             {selected ? 'Включён' : 'Выбрать'}
                           </button>

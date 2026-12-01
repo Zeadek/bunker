@@ -312,7 +312,7 @@ export const FANTASY_ABSURD_ADULT: OptionalPackLayer = {
       'Фурри-оборотень [20-34 года]',
     ],
     physiology: [
-      'Extra Thicc эльфийка [158-174 см]',
+      'Extra Thicc фигура [158-174 см]',
       'Борцуха 2 на 2 [190-210 см]',
     ],
     health: [

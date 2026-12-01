@@ -729,7 +729,13 @@ export function formatRolledTrait(category: TraitCategory, rawValue: string): st
       const rolledH = randInt(Math.min(minH, maxH), Math.max(minH, maxH));
       return rawValue.replace(hRange[0], `${rolledH} см`);
     }
-    return rawValue;
+    const fixedH = rawValue.match(/\b(\d{3})\s*см\b/i);
+    if (fixedH) {
+      const n = Number(fixedH[1]);
+      const rolledH = randInt(Math.max(120, n - 6), Math.min(220, n + 6));
+      return rawValue.replace(fixedH[0], `${rolledH} см`);
+    }
+    return `${rawValue}, ${randInt(158, 192)} см`;
   }
 
   if (category === 'biology') {
@@ -767,11 +773,11 @@ export function formatRolledTrait(category: TraitCategory, rawValue: string): st
     const roll = Math.random();
     let fertility: string;
     if (isFemale && roll < 0.06) {
-      fertility = 'беременна';
+      fertility = 'Беременна';
     } else if (roll < 0.72) {
-      fertility = isFemale ? 'плодовитая' : 'плодовитый';
+      fertility = isFemale ? 'Плодовитая' : 'Плодовитый';
     } else {
-      fertility = isFemale ? 'бесплодна' : 'бесплоден';
+      fertility = isFemale ? 'Бесплодна' : 'Бесплоден';
     }
 
     if (hasAge) {
@@ -802,6 +808,9 @@ export function computeAutoBunkerSeats(playerCount: number, packs: PackId[]): nu
 export function startGame(state: GameState): { state: GameState; error?: string } {
   if (state.players.length < 1) {
     return { state, error: 'В комнате должен быть хотя бы 1 игрок.' };
+  }
+  if (!state.settings.packs || state.settings.packs.length === 0) {
+    return { state, error: 'Выберите хотя бы один набор карточек.' };
   }
 
   const capacity =

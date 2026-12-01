@@ -7,17 +7,26 @@ interface TraitTextProps {
   style?: React.CSSProperties;
 }
 
+function capitalizeFirst(s: string): string {
+  if (!s) return s;
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 function splitTraitText(raw: string): { base: string; notes: string[] } {
   const notes: string[] = [];
   const cleaned = raw
     .replace(/\s*\(([^)]+)\)/g, (_m, inner: string) => {
-      const trimmed = inner.trim();
-      if (trimmed) notes.push(trimmed);
+      for (const part of inner.split(/[;•]/)) {
+        const trimmed = part.trim();
+        if (trimmed) notes.push(capitalizeFirst(trimmed));
+      }
       return '';
     })
     .replace(/\s*\[([^\]]+)\]/g, (_m, inner: string) => {
-      const trimmed = inner.trim();
-      if (trimmed) notes.push(trimmed);
+      for (const part of inner.split(/[;•]/)) {
+        const trimmed = part.trim();
+        if (trimmed) notes.push(capitalizeFirst(trimmed));
+      }
       return '';
     })
     .replace(/\s{2,}/g, ' ')
@@ -113,8 +122,19 @@ export const TraitText: React.FC<TraitTextProps> = ({
           onClick={(e) => e.stopPropagation()}
         >
           {allNotes.map((note, idx) => (
-            <div key={idx} style={{ marginTop: idx > 0 ? 4 : 0 }}>
-              {note}
+            <div
+              key={idx}
+              style={{
+                marginTop: idx > 0 ? 4 : 0,
+                display: 'flex',
+                alignItems: 'baseline',
+                gap: 6,
+                fontSize: 12,
+                lineHeight: 1.35,
+              }}
+            >
+              <span style={{ color: 'var(--amber)', fontWeight: 700 }}>•</span>
+              <span>{note}</span>
             </div>
           ))}
         </span>
