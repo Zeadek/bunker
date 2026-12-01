@@ -195,7 +195,7 @@ export class HostPeerSession {
       if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
         return; // handled by disconnected/reconnect
       }
-      this.handlers.onError(`Ошибка P2P хоста: ${err.message || err.type}`);
+      this.handlers.onError(`Ошибка комнаты: ${err.message || err.type}`);
     });
 
     // Keep mobile NAT mappings alive during slow discussions
@@ -324,7 +324,7 @@ export class ClientPeerSession {
       }
 
       this.clearTimers();
-      this.handlers.onError(`Ошибка P2P клиента: ${err.message || err.type}`);
+      this.handlers.onError(`Ошибка подключения: ${err.message || err.type}`);
     });
   }
 

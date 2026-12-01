@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Bot,
   CheckCircle2,
   Clock,
   Eye,
@@ -8,6 +9,7 @@ import {
   MessageSquare,
   RefreshCw,
   RotateCcw,
+  ScrollText,
   Send,
   Shield,
   SlidersHorizontal,
@@ -244,6 +246,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 960 : true
   );
+  const [isWideDesktop, setIsWideDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1240 : false
+  );
   const [showExiledDossier, setShowExiledDossier] = useState(false);
   const [showDeadPlayers, setShowDeadPlayers] = useState(false);
   const [chatFilter, setChatFilter] = useState<'chat' | 'log' | 'all'>('chat');
@@ -293,7 +298,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   }, [view.phaseEndsAt]);
 
   useEffect(() => {
-    const onResize = () => setIsDesktop(window.innerWidth >= 960);
+    const onResize = () => {
+      setIsDesktop(window.innerWidth >= 960);
+      setIsWideDesktop(window.innerWidth >= 1240);
+    };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -310,7 +318,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }
   }, [view.phase]);
 
-  const isChatOpen = isDesktop ? rightTab === 'chat' : mobileTab === 'chat';
+  const isChatOpen = isWideDesktop || (isDesktop ? rightTab === 'chat' : mobileTab === 'chat');
 
   useEffect(() => {
     if (isChatOpen) {
@@ -424,7 +432,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
       {me && (me.alive || showExiledDossier) && (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(225px, 1fr))', gap: 8 }}>
+          <div className="traits-grid">
             {TRAIT_ORDER.map((cat) => {
               const trait = me.traits[cat];
               const isRemoved = Boolean(trait.removed);
@@ -440,69 +448,70 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   style={{
                     display: 'flex',
                     flexDirection: 'column',
-                    justifyContent: 'space-between',
+                    justifyContent: 'flex-start',
                     gap: 6,
-                    padding: '9px 11px',
+                    padding: '10px 12px',
                     opacity: isRemoved ? 0.55 : 1,
                     borderColor: isRemoved
                       ? 'rgba(239,68,68,0.3)'
                       : trait.revealed
                         ? 'rgba(16,185,129,0.35)'
-                        : undefined,
+                        : canReveal
+                          ? 'rgba(245,158,11,0.3)'
+                          : undefined,
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 0.4 }}>
-                        {TRAIT_LABELS[cat]}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: 13,
-                          fontWeight: 600,
-                          lineHeight: 1.35,
-                          wordBreak: 'break-word',
-                          textDecoration: isRemoved ? 'line-through' : undefined,
-                          marginTop: 2,
-                        }}
-                      >
-                        {isRemoved ? (
-                          'Удалено / Отключено'
-                        ) : (
-                          <TraitText
-                            text={trait.value}
-                            extraNote={
-                              ability && me.alive && view.phase !== 'game_over'
-                                ? `${ability.title}: ${ability.description}${!trait.revealed && !abilityUsed ? ' (сначала вскройте карту)' : ''}`
-                                : undefined
-                            }
-                          />
-                        )}
-                      </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                      {TRAIT_LABELS[cat]}
                     </div>
                     {isRemoved ? (
-                      <span className="badge badge-danger" style={{ flexShrink: 0, fontSize: 11 }}>
+                      <span className="badge badge-danger" style={{ flexShrink: 0, fontSize: 10.5, padding: '2px 7px' }}>
                         Удалено
                       </span>
                     ) : trait.revealed || view.phase === 'game_over' ? (
-                      <span className="badge badge-ok" style={{ flexShrink: 0, fontSize: 11 }}>
-                        <Eye size={12} /> {trait.revealed ? 'Вскрыто' : 'Открыто'}
+                      <span className="badge badge-ok" style={{ flexShrink: 0, fontSize: 10.5, padding: '2px 7px' }}>
+                        <Eye size={11} /> {trait.revealed ? 'Вскрыто' : 'Открыто'}
                       </span>
                     ) : canReveal ? (
                       <button
-                        className="btn btn-primary"
-                        style={{ padding: '5px 10px', fontSize: 11, flexShrink: 0 }}
+                        className="btn btn-reveal"
+                        style={{ padding: '4px 10px', fontSize: 11, flexShrink: 0 }}
                         onClick={() => onRevealTrait(cat)}
                       >
                         Вскрыть
                       </button>
                     ) : (
-                      <span className="badge" style={{ flexShrink: 0, fontSize: 11 }}>Скрыто</span>
+                      <span className="badge" style={{ flexShrink: 0, fontSize: 10.5, padding: '2px 7px' }}>Скрыто</span>
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      fontSize: 13.5,
+                      fontWeight: 600,
+                      lineHeight: 1.4,
+                      wordBreak: 'break-word',
+                      overflowWrap: 'anywhere',
+                      textDecoration: isRemoved ? 'line-through' : undefined,
+                    }}
+                  >
+                    {isRemoved ? (
+                      'Удалено / Отключено'
+                    ) : (
+                      <TraitText
+                        text={trait.value}
+                        extraNote={
+                          ability && me.alive && view.phase !== 'game_over'
+                            ? `${ability.title}: ${ability.description}${!trait.revealed && !abilityUsed ? ' (сначала вскройте карту)' : ''}`
+                            : undefined
+                        }
+                      />
                     )}
                   </div>
 
                   {ability && me.alive && view.phase !== 'game_over' && (
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', borderTop: '1px solid var(--border)', paddingTop: 5 }}>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 'auto' }}>
                       {abilityUsed ? (
                         <span className="badge" style={{ fontSize: 11 }}>Способность использована</span>
                       ) : (
@@ -648,7 +657,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               <Sparkles size={16} color="var(--amber)" />
               Спецкарты действий
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
+            <div className="specials-grid">
               {me.specialCards.map((sc) => (
                 <div key={sc.id} className="card-subtle" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
@@ -680,9 +689,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const renderPlayersSection = () => (
     <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, flexWrap: 'wrap' }}>
           <Users size={18} color="var(--amber)" />
-          Игроки ({view.players.filter((p) => p.alive).length} в игре / {view.bunker?.capacity ?? '?'} мест)
+          <span>Игроки: {view.players.filter((p) => p.alive).length} в игре</span>
+          <span className="badge" style={{ fontSize: 11.5 }}>Мест: {view.bunker?.capacity ?? '?'}</span>
         </div>
         {view.phase === 'voting' && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -690,25 +700,25 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               Проголосовало: {view.votedPlayerIds.length} из {view.players.filter((p) => p.alive && !p.silenced).length}
             </span>
             {me?.alive && me.voteWeight <= 0 ? (
-              <span className="badge badge-danger">🤐 Вы лишены голоса</span>
+              <span className="badge badge-danger">Лишён голоса</span>
             ) : (
               <>
                 {me?.alive && !view.myVote && (!view.noSkipVoting ? (
                   <button
                     className="btn btn-outline"
                     style={{ padding: '4px 10px', fontSize: 12 }}
-                    title="Скипнуть раунд (никого не выгонять)"
+                    title="Пропустить раунд (никого не выгонять)"
                     onClick={() => onCastVote(SKIP_VOTE_ID)}
                   >
-                    Скипнуть раунд
+                    Пропустить раунд
                   </button>
                 ) : (
-                  <span className="badge badge-danger" title="Охота на ведьм: скип запрещён">
-                    🔥 Без скипа
+                  <span className="badge badge-danger" title="Охота на ведьм: пропуск запрещён">
+                    Без пропуска
                   </span>
                 ))}
                 {view.myVote === SKIP_VOTE_ID && (
-                  <span className="badge">Вы за скип раунда</span>
+                  <span className="badge">За пропуск</span>
                 )}
               </>
             )}
@@ -723,7 +733,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             <div key={p.id} className="card-subtle" style={{ padding: '7px 11px', display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{ fontWeight: 700, fontSize: 13 }}>{p.name}</span>
               {p.id === me?.id && <span className="badge">Вы</span>}
-              {p.isBot && <span className="badge">🤖 БОТ{p.isEasterEgg ? ' ★' : ''}</span>}
+              {p.isBot && <span className="badge"><Bot size={11} /> БОТ{p.isEasterEgg ? ' ★' : ''}</span>}
             </div>
           ))}
         </div>
@@ -748,18 +758,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 key={p.id}
                 className="card-subtle"
                 style={{
-                  padding: '8px 10px',
+                  padding: '9px 11px',
                   opacity: p.alive ? 1 : 0.55,
                   borderColor: isTurn ? 'var(--amber)' : undefined,
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 700 }}>{p.name}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0 }}>
+                    <span style={{ fontWeight: 700, fontSize: 14 }}>{p.name}</span>
                     {p.id === me?.id && <span className="badge">Вы</span>}
                     {p.isBot && (
                       <span className="badge">
-                        🤖 БОТ{p.isEasterEgg ? ' ★' : ''}
+                        <Bot size={11} /> БОТ{p.isEasterEgg ? ' ★' : ''}
                       </span>
                     )}
                     {p.hasImmunity && (
@@ -767,15 +777,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                         <Shield size={12} /> Иммунитет
                       </span>
                     )}
-                    {p.silenced && <span className="badge badge-danger">🤐 Лишён голоса</span>}
-                    {p.medallionImmunity && <span className="badge badge-ok">🏅 Неуязвим</span>}
-                    {p.isAmorphousMonster && <span className="badge badge-danger">🧬 Монстр</span>}
+                    {p.silenced && <span className="badge badge-danger">Лишён голоса</span>}
+                    {p.medallionImmunity && <span className="badge badge-ok">Неуязвим</span>}
+                    {p.isAmorphousMonster && <span className="badge badge-danger">Монстр</span>}
                     {view.phase === 'voting' && view.votedPlayerIds.includes(p.id) && (
                       <span className="badge badge-ok">✓ Голос отдан</span>
                     )}
                     {!p.alive &&
                       (p.escapedVictory ? (
-                        <span className="badge badge-ok">🌀 В другой реальности ★</span>
+                        <span className="badge badge-ok">В другой реальности ★</span>
                       ) : (
                         <span className="badge badge-danger">Изгнан</span>
                       ))}
@@ -785,25 +795,25 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
                   {canVoteFor && (
                     <button
-                      className="btn btn-danger"
+                      className="btn btn-vote-danger"
                       disabled={p.hasImmunity}
                       title={p.hasImmunity ? 'У игрока иммунитет' : 'Проголосовать за изгнание'}
-                      style={{ padding: '6px 12px', fontSize: 12 }}
+                      style={{ padding: '5px 11px', fontSize: 12, flexShrink: 0 }}
                       onClick={() => onCastVote(p.id)}
                     >
-                      <Vote size={14} /> Изгнать
+                      <Vote size={13} /> Изгнать
                     </button>
                   )}
                   {view.myVote === p.id && <span className="badge badge-danger">Ваш голос</span>}
                 </div>
 
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, minWidth: 0 }}>
                   {TRAIT_ORDER.map((cat) => {
                     if (p.removedCategories.includes(cat)) {
                       return (
                         <span
                           key={cat}
-                          className="badge"
+                          className="player-trait-chip"
                           style={{ opacity: 0.5, textDecoration: 'line-through' }}
                         >
                           {SHORT_TRAIT_LABELS[cat]}: удалено
@@ -813,15 +823,16 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     const val = p.revealedTraits[cat];
                     if (!val) return null;
                     return (
-                      <span key={cat} className="badge" style={{ color: 'var(--text)', whiteSpace: 'normal' }}>
-                        <strong style={{ color: 'var(--amber)' }}>{SHORT_TRAIT_LABELS[cat]}:</strong>{' '}
+                      <span key={cat} className="player-trait-chip">
+                        <strong style={{ color: 'var(--amber)' }}>{SHORT_TRAIT_LABELS[cat]}:</strong>
                         <TraitText text={val} />
                       </span>
                     );
                   })}
                   {p.revealedBonusTraits.map((bt) => (
-                    <span key={bt.id} className="badge badge-ok" style={{ color: 'var(--text)', whiteSpace: 'normal' }}>
-                      <strong style={{ color: '#34d399' }}>{bt.label}:</strong> <TraitText text={bt.value} />
+                    <span key={bt.id} className="player-trait-chip" style={{ borderColor: 'rgba(16,185,129,0.35)' }}>
+                      <strong style={{ color: '#34d399' }}>{bt.label}:</strong>
+                      <TraitText text={bt.value} />
                     </span>
                   ))}
                   {p.revealedCount === 0 && p.revealedBonusTraits.length === 0 && p.removedCategories.length === 0 && (
@@ -908,12 +919,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
             {/* Revealed Bunker Event/Feature Cards + Hidden Counter */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                 <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase' }}>
                   Особенности и угрозы
                 </span>
                 {hiddenCount > 0 && (
-                  <span className="badge">🔒 Скрытых карт бункера: {hiddenCount}</span>
+                  <span className="badge" style={{ whiteSpace: 'nowrap' }}>🔒 Скрыто карт: {hiddenCount}</span>
                 )}
               </div>
 
@@ -969,18 +980,19 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           <div style={{ display: 'flex', gap: 4 }}>
             {(
               [
-                ['chat', '💬 Чат'],
-                ['log', '📜 Лог'],
-                ['all', 'Все'],
+                ['chat', 'Чат', <MessageSquare key="i" size={12} />],
+                ['log', 'Лог', <ScrollText key="i" size={12} />],
+                ['all', 'Все', null],
               ] as const
-            ).map(([key, label]) => (
+            ).map(([key, label, icon]) => (
               <button
                 key={key}
                 type="button"
                 className={chatFilter === key ? 'btn btn-amber' : 'btn btn-outline'}
-                style={{ padding: '3px 8px', fontSize: 11 }}
+                style={{ padding: '4px 9px', fontSize: 11.5 }}
                 onClick={() => setChatFilter(key)}
               >
+                {icon}
                 {label}
               </button>
             ))}
@@ -990,7 +1002,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         <div
           ref={chatScrollRef}
           style={{
-            height: 260,
+            height: isWideDesktop ? 235 : 260,
             overflowY: 'auto',
             display: 'flex',
             flexDirection: 'column',
@@ -1087,14 +1099,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            {isHost && view.phase === 'briefing' && (
-              <button className="btn btn-primary" style={{ padding: '7px 12px', fontSize: 13 }} onClick={onHostNextPhase}>
-                Начать вскрытие
-              </button>
-            )}
             {isHost && view.phase === 'reveal' && (
-              <button className="btn btn-outline" style={{ padding: '7px 12px', fontSize: 13 }} onClick={onHostAutoReveal}>
-                Автоход ({currentTurnPlayer?.name ?? 'игрок'})
+              <button
+                className="btn btn-outline"
+                style={{ padding: '7px 12px', fontSize: 13 }}
+                title={`Автовыбор карты для ${currentTurnPlayer?.name ?? 'игрока'}`}
+                onClick={onHostAutoReveal}
+              >
+                Автоход
               </button>
             )}
             {isHost && view.phase === 'discussion' && (
@@ -1147,20 +1159,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       <div className="container game-container" style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
         {/* 1-line System Event Ticker */}
         {latestSystemEvent && (
-          <div
-            style={{
-              padding: '7px 12px',
-              borderRadius: 9,
-              background: 'rgba(245, 158, 11, 0.08)',
-              border: '1px solid rgba(245, 158, 11, 0.25)',
-              fontSize: 12,
-              color: 'var(--amber)',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-            title={latestSystemEvent}
-          >
+          <div className="ticker-bar" title={latestSystemEvent}>
             ⚡ {latestSystemEvent}
           </div>
         )}
@@ -1419,73 +1418,85 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           );
         })() : (
         <>
-        {/* Desktop 2-column (with right-column tabs) / Mobile tabbed content */}
+        {/* Desktop 3-col (>=1240px) / Tablet 2-col (960-1239px) / Mobile tabbed (<960px) */}
         <div className="game-layout">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="game-col">
             {(isDesktop || mobileTab === 'me') && renderMySection()}
             {!isDesktop && mobileTab === 'chat' && renderChatSection()}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {isDesktop && (
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(3, 1fr)',
-                  gap: 6,
-                  background: 'var(--surface)',
-                  padding: 6,
-                  borderRadius: 12,
-                  border: '1px solid var(--border)',
-                }}
-              >
-                <button
-                  type="button"
-                  className={`btn ${rightTab === 'players' ? 'btn-primary' : 'btn-outline'}`}
-                  style={{ padding: '7px 10px', fontSize: 12, position: 'relative' }}
-                  onClick={() => setRightTab('players')}
-                >
-                  <Users size={14} /> Игроки
-                  {needsVoteAction && (
-                    <span
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: 999,
-                        background: '#ef4444',
-                        display: 'inline-block',
-                      }}
-                    />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  className={`btn ${rightTab === 'bunker' ? 'btn-primary' : 'btn-outline'}`}
-                  style={{ padding: '7px 10px', fontSize: 12 }}
-                  onClick={() => setRightTab('bunker')}
-                >
-                  <Shield size={14} /> Бункер
-                </button>
-                <button
-                  type="button"
-                  className={`btn ${rightTab === 'chat' ? 'btn-primary' : 'btn-outline'}`}
-                  style={{ padding: '7px 10px', fontSize: 12 }}
-                  onClick={() => setRightTab('chat')}
-                >
-                  <MessageSquare size={14} /> Чат
-                  {unreadChat > 0 && (
-                    <span className="badge badge-danger" style={{ padding: '1px 6px', fontSize: 10 }}>
-                      {unreadChat}
-                    </span>
-                  )}
-                </button>
+          {isWideDesktop ? (
+            <>
+              <div className="game-col">
+                {renderPlayersSection()}
               </div>
-            )}
+              <div className="game-col">
+                {renderBunkerSection()}
+                {renderChatSection()}
+              </div>
+            </>
+          ) : (
+            <div className="game-col">
+              {isDesktop && (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                    gap: 6,
+                    background: 'var(--surface)',
+                    padding: 6,
+                    borderRadius: 12,
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    className={`btn ${rightTab === 'players' ? 'btn-primary' : 'btn-outline'}`}
+                    style={{ padding: '7px 10px', fontSize: 12, position: 'relative' }}
+                    onClick={() => setRightTab('players')}
+                  >
+                    <Users size={14} /> Игроки
+                    {needsVoteAction && (
+                      <span
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: 999,
+                          background: '#ef4444',
+                          display: 'inline-block',
+                        }}
+                      />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn ${rightTab === 'bunker' ? 'btn-primary' : 'btn-outline'}`}
+                    style={{ padding: '7px 10px', fontSize: 12 }}
+                    onClick={() => setRightTab('bunker')}
+                  >
+                    <Shield size={14} /> Бункер
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn ${rightTab === 'chat' ? 'btn-primary' : 'btn-outline'}`}
+                    style={{ padding: '7px 10px', fontSize: 12 }}
+                    onClick={() => setRightTab('chat')}
+                  >
+                    <MessageSquare size={14} /> Чат
+                    {unreadChat > 0 && (
+                      <span className="badge badge-danger" style={{ padding: '1px 6px', fontSize: 10 }}>
+                        {unreadChat}
+                      </span>
+                    )}
+                  </button>
+                </div>
+              )}
 
-            {(isDesktop ? rightTab === 'players' : mobileTab === 'players') && renderPlayersSection()}
-            {(isDesktop ? rightTab === 'bunker' : mobileTab === 'bunker') && renderBunkerSection()}
-            {isDesktop && rightTab === 'chat' && renderChatSection()}
-          </div>
+              {(isDesktop ? rightTab === 'players' : mobileTab === 'players') && renderPlayersSection()}
+              {(isDesktop ? rightTab === 'bunker' : mobileTab === 'bunker') && renderBunkerSection()}
+              {isDesktop && rightTab === 'chat' && renderChatSection()}
+            </div>
+          )}
         </div>
 
         {/* Mobile Bottom Navigation */}

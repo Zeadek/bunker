@@ -347,7 +347,7 @@ describe('Bunker game engine', () => {
     expect(resultView.lastRoundResult?.voteDetails).toEqual([
       { voterId: 'p1', voterName: 'Алиса', targetId: 'p3', targetName: 'Вика', weight: 1 },
       { voterId: 'p2', voterName: 'Боб', targetId: 'p3', targetName: 'Вика', weight: 1 },
-      { voterId: 'p3', voterName: 'Вика', targetId: SKIP_VOTE_ID, targetName: 'Скипнуть раунд', weight: 1 },
+      { voterId: 'p3', voterName: 'Вика', targetId: SKIP_VOTE_ID, targetName: 'Пропустить раунд', weight: 1 },
     ]);
   });
 

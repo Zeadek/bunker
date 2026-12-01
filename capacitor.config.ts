@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.bunker.p2p',
-  appName: 'Бункер P2P',
+  appName: 'Бункер',
   webDir: 'dist',
   server: {
     androidScheme: 'https',

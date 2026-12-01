@@ -1,5 +1,25 @@
 import React, { useEffect, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Copy, Eye, Layers, LogOut, Play, Settings, Users, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  Bot,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Eye,
+  Flame,
+  FlaskConical,
+  Layers,
+  LogOut,
+  Play,
+  Settings,
+  Shield,
+  Sparkles,
+  Users,
+  Wifi,
+  X,
+  Zap,
+} from 'lucide-react';
 import { getAbilityShortBadge } from '../game/abilities';
 import { ALL_PACKS, SPECIAL_CARD_TEMPLATES } from '../game/data';
 import { computeAutoBunkerSeats } from '../game/engine';
@@ -13,6 +33,14 @@ import {
   TRAIT_LABELS,
   TRAIT_ORDER,
 } from '../game/types';
+
+function formatPlayersCount(count: number): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return `${count} игрок`;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} игрока`;
+  return `${count} игроков`;
+}
 
 interface LobbyScreenProps {
   view: PlayerView;
@@ -121,16 +149,16 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     <div style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column' }}>
       <div className="hazard-bar" />
       <div className="container" style={{ maxWidth: 1120, display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <div>
-            <div style={{ fontSize: 12, color: 'var(--muted)' }}>ЛОББИ БУНКЕРА</div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.4, color: 'var(--muted)' }}>КОД КОМНАТЫ</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <span className="mono" style={{ fontSize: 28, fontWeight: 800, color: 'var(--amber)', letterSpacing: 3 }}>
                 {view.roomCode}
               </span>
-              <button className="btn btn-outline" onClick={copyInvite} style={{ padding: '6px 10px' }}>
-                {copied ? <Check size={16} color="#34d399" /> : <Copy size={16} />}
-                {copied ? 'Скопировано' : 'Ссылка'}
+              <button className="btn btn-outline" onClick={copyInvite} style={{ padding: '6px 11px', fontSize: 13 }}>
+                {copied ? <Check size={15} color="#34d399" /> : <Copy size={15} />}
+                {copied ? 'Скопировано' : 'Пригласить'}
               </button>
             </div>
           </div>
@@ -164,66 +192,87 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   <Users size={18} color="var(--amber)" />
                   Игроки ({view.players.length} / {view.settings.maxPlayers})
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   {isHost && (
-                    <select
-                      className="input"
-                      title="Шанс появления редкого ★-бота"
-                      aria-label="Шанс появления ★-бота"
-                      style={{ padding: '4px 8px', fontSize: 12, width: 'auto', minHeight: 0 }}
-                      value={String(view.settings.easterEggBotChance ?? 0.05)}
-                      onChange={(e) =>
-                        onUpdateSettings({
-                          ...view.settings,
-                          easterEggBotChance: Number(e.target.value),
-                        })
-                      }
+                    <label
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        fontSize: 11.5,
+                        color: 'var(--muted)',
+                        background: 'var(--bg-elevated)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 8,
+                        padding: '3px 7px',
+                      }}
+                      title="Шанс появления редкого особого бота"
                     >
-                      <option value="0">★ 0%</option>
-                      <option value="0.05">★ 5%</option>
-                      <option value="0.25">★ 25%</option>
-                      <option value="1">★ 100%</option>
-                    </select>
+                      <span>★ Особый:</span>
+                      <select
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: 'var(--amber-bright)',
+                          fontSize: 12,
+                          fontWeight: 700,
+                          outline: 'none',
+                          cursor: 'pointer',
+                        }}
+                        aria-label="Шанс появления особого бота"
+                        value={String(view.settings.easterEggBotChance ?? 0.05)}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            ...view.settings,
+                            easterEggBotChance: Number(e.target.value),
+                          })
+                        }
+                      >
+                        <option value="0">0%</option>
+                        <option value="0.05">5%</option>
+                        <option value="0.25">25%</option>
+                        <option value="1">100%</option>
+                      </select>
+                    </label>
                   )}
                   {isHost && onAddBot && (
                     <button
                       type="button"
-                      className="btn btn-outline"
-                      style={{ padding: '5px 10px', fontSize: 12 }}
+                      className="btn btn-amber"
+                      style={{ padding: '5px 11px', fontSize: 12 }}
                       disabled={view.players.length >= view.settings.maxPlayers}
                       onClick={onAddBot}
                     >
                       + Бот
                     </button>
                   )}
-                  <span className="badge badge-ok">P2P Активно</span>
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 8 }}>
             {view.players.map((p) => (
               <div
                 key={p.id}
                 className="card-subtle"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, padding: '9px 11px' }}
               >
-                <span style={{ fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</span>
+                <span style={{ fontWeight: 600, fontSize: 13.5, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                   {p.isHost && <span className="badge badge-amber">Хост</span>}
                   {p.isBot && (
-                    <span className="badge">
-                      🤖 БОТ{p.isEasterEgg ? ' ★' : ''}
+                    <span className="badge" style={{ gap: 4 }}>
+                      <Bot size={11} /> БОТ{p.isEasterEgg ? ' ★' : ''}
                     </span>
                   )}
                   {isHost && p.isBot && onRemoveBot && (
                     <button
                       type="button"
                       className="btn btn-outline"
-                      style={{ padding: '2px 6px', fontSize: 11 }}
+                      style={{ padding: 5, fontSize: 11, borderRadius: 7 }}
                       aria-label={`Удалить ${p.name}`}
                       onClick={() => onRemoveBot(p.id)}
                     >
-                      <X size={12} />
+                      <X size={13} />
                     </button>
                   )}
                 </div>
@@ -235,8 +284,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         {isHost && isOfflineHost && onCreateOfflineInvite && onAcceptOfflineAnswer && (
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10, borderColor: 'rgba(245,158,11,0.35)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--amber)' }}>
-                📡 Подключить игрока без интернета (Wi-Fi)
+              <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--amber)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Wifi size={15} /> Подключить игрока по Wi-Fi
               </div>
               <button
                 type="button"
@@ -261,7 +310,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             {offlineInvite && (
               <div className="card-subtle" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                  1. Передайте этот код игроку (BUNK-O:...):
+                  1. Передайте этот код игроку:
                 </div>
                 <textarea
                   className="input mono"
@@ -279,17 +328,18 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     setCopiedOffer(true);
                   }}
                 >
-                  {copiedOffer ? '✓ Скопировано' : '📋 Копировать приглашение'}
+                  {copiedOffer ? <Check size={14} color="#34d399" /> : <Copy size={14} />}
+                  {copiedOffer ? 'Скопировано' : 'Копировать приглашение'}
                 </button>
 
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
-                  2. Вставьте ответный код игрока (BUNK-A:...):
+                  2. Вставьте ответный код игрока:
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <input
                     className="input mono"
                     style={{ fontSize: 11 }}
-                    placeholder="BUNK-A:..."
+                    placeholder="Вставьте ответный код…"
                     value={offlineAnswerInput}
                     onChange={(e) => setOfflineAnswerInput(e.target.value)}
                   />
@@ -304,7 +354,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         await onAcceptOfflineAnswer(offlineInvite.inviteId, offlineAnswerInput);
                         setOfflineInvite(null);
                         setOfflineAnswerInput('');
-                        setOfflineStatus('✓ Игрок подключён!');
+                        setOfflineStatus('Игрок подключён');
                       } catch (err) {
                         setOfflineStatus(err instanceof Error ? err.message : 'Неверный код ответа');
                       }
@@ -317,7 +367,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             )}
 
             {offlineStatus && (
-              <div style={{ fontSize: 12, color: offlineStatus.startsWith('✓') ? '#34d399' : '#f87171' }}>
+              <div style={{ fontSize: 12, color: offlineStatus === 'Игрок подключён' ? '#34d399' : '#f87171' }}>
                 {offlineStatus}
               </div>
             )}
@@ -326,30 +376,34 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
         {/* Compact Pack Summary Card */}
         <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, flex: 1 }}>
             <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
               <Layers size={18} color="var(--amber)" />
               Наборы карточек
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {view.settings.packs.map((id) => {
-                const pack = ALL_PACKS[id];
-                if (!pack) return null;
-                return (
-                  <span key={id} className="badge badge-amber">
-                    {pack.name}
-                  </span>
-                );
-              })}
+              {view.settings.packs.length === 0 ? (
+                <span className="badge badge-danger">Выберите хотя бы 1 набор</span>
+              ) : (
+                view.settings.packs.map((id) => {
+                  const pack = ALL_PACKS[id];
+                  if (!pack) return null;
+                  return (
+                    <span key={id} className="badge badge-amber">
+                      {pack.name}
+                    </span>
+                  );
+                })
+              )}
               {view.settings.enableAdultContent && (
-                <span className="badge badge-danger">18+ Включено</span>
+                <span className="badge badge-danger">18+</span>
               )}
               {view.settings.enableAbsurdContent && (
-                <span className="badge badge-amber">🤡 Шуточные</span>
+                <span className="badge badge-amber">Шуточные</span>
               )}
               {view.settings.enableTestCards && (
                 <span className="badge" style={{ borderColor: 'rgba(139,92,246,0.5)', color: '#c4b5fd' }}>
-                  🧪 Тест-механики
+                  Эксперимент
                 </span>
               )}
             </div>
@@ -357,28 +411,30 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
               <button className="btn btn-outline" onClick={() => setShowPackModal(true)}>
                 <Layers size={16} />
-                {isHost ? 'Выбрать / Состав' : 'Посмотреть состав'}
+                {isHost ? 'Выбрать / Состав' : 'Состав'}
               </button>
             </div>
 
-            {isHost ? (
-              <button
-                className="btn btn-primary"
-                style={{ width: '100%', padding: '14px 16px', fontSize: 15 }}
-                disabled={view.players.length < 1 || view.settings.packs.length === 0}
-                title={view.settings.packs.length === 0 ? 'Выберите хотя бы один набор карточек' : undefined}
-                onClick={onStartGame}
-              >
-                <Play size={18} />
-                {view.players.length === 1
-                  ? 'Начать игру (Соло-тест)'
-                  : `Начать игру (${view.players.length} игр.)`}
-              </button>
-            ) : (
-              <div className="card" style={{ textAlign: 'center', color: 'var(--muted)' }}>
-                Ожидаем, пока хост запустит игру…
-              </div>
-            )}
+            <div className="lobby-start-desktop">
+              {isHost ? (
+                <button
+                  className="btn btn-primary"
+                  style={{ width: '100%', padding: '14px 16px', fontSize: 15 }}
+                  disabled={view.players.length < 1 || view.settings.packs.length === 0}
+                  title={view.settings.packs.length === 0 ? 'Выберите хотя бы один набор карточек' : undefined}
+                  onClick={onStartGame}
+                >
+                  <Play size={18} />
+                  {view.players.length === 1
+                    ? 'Начать игру (соло)'
+                    : `Начать игру • ${formatPlayersCount(view.players.length)}`}
+                </button>
+              ) : (
+                <div className="card" style={{ textAlign: 'center', color: 'var(--muted)' }}>
+                  Ожидаем, пока организатор запустит игру…
+                </div>
+              )}
+            </div>
           </div>
 
           {isHost && (
@@ -389,8 +445,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   <span style={{ fontSize: 12, color: 'var(--muted)' }}>Режим игры:</span>
                   {(
                     [
-                      { id: 'classic', label: '🛡️ Классический Бункер' },
-                      { id: 'combo', label: '⚡ Combo Draft (Балатро-Бункер)' },
+                      { id: 'classic', label: 'Классический Бункер', icon: <Shield size={14} /> },
+                      { id: 'combo', label: 'Блиц-драфт', icon: <Zap size={14} /> },
                     ] as const
                   ).map((mode) => {
                     const active = (view.settings.gameMode ?? 'classic') === mode.id;
@@ -408,6 +464,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                           })
                         }
                       >
+                        {mode.icon}
                         {mode.label}
                       </button>
                     );
@@ -415,7 +472,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 </div>
                 {(view.settings.gameMode ?? 'classic') === 'combo' && (
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 12, color: 'var(--muted)' }}>Раундов в Combo Draft:</span>
+                    <span style={{ fontSize: 12, color: 'var(--muted)' }}>Раундов в блиц-драфте:</span>
                     {[3, 5, 7].map((cnt) => (
                       <button
                         key={cnt}
@@ -487,23 +544,27 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     }}
                   >
                     <div>
-                      <div style={{ fontWeight: 700, fontSize: 14 }}>🔞 18+ карточки в паке</div>
+                      <div style={{ fontWeight: 700, fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Flame size={15} color="#f87171" /> 18+ карточки в паке
+                      </div>
                       <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                        Добавляет чёрный юмор, жёсткие сюжеты, компромат и 18+ спецкарты во все категории.
+                        Добавляет чёрный юмор, жёсткие сюжеты, компромат и 18+ спецкарты.
                       </div>
                     </div>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(view.settings.enableAdultContent)}
-                      onChange={(e) =>
-                        onUpdateSettings({
-                          ...view.settings,
-                          enableAdultContent: e.target.checked,
-                          adultIntensity: view.settings.adultIntensity ?? 'mixed',
-                        })
-                      }
-                      style={{ width: 20, height: 20, accentColor: '#ef4444', flexShrink: 0 }}
-                    />
+                    <span className="toggle-switch danger">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(view.settings.enableAdultContent)}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            ...view.settings,
+                            enableAdultContent: e.target.checked,
+                            adultIntensity: view.settings.adultIntensity ?? 'mixed',
+                          })
+                        }
+                      />
+                      <span className="toggle-track" />
+                    </span>
                   </label>
 
                   {view.settings.enableAdultContent && (
@@ -549,25 +610,29 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     }}
                   >
                     <div>
-                      <div style={{ fontWeight: 700, fontSize: 14 }}>🤡 Шуточные и абсурдные карточки</div>
+                      <div style={{ fontWeight: 700, fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Sparkles size={15} color="var(--amber)" /> Шуточные и абсурдные карточки
+                      </div>
                       <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                        Добавляет угарные катаклизмы и абсурдные черты (при включённом 18+ также открывает жёсткий шуточный 18+ слой!).
+                        Добавляет комедийные катаклизмы и абсурдные черты (с 18+ открывает жёсткий юмор).
                       </div>
                     </div>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(view.settings.enableAbsurdContent)}
-                      onChange={(e) =>
-                        onUpdateSettings({
-                          ...view.settings,
-                          enableAbsurdContent: e.target.checked,
-                        })
-                      }
-                      style={{ width: 20, height: 20, accentColor: '#f59e0b', flexShrink: 0 }}
-                    />
+                    <span className="toggle-switch">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(view.settings.enableAbsurdContent)}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            ...view.settings,
+                            enableAbsurdContent: e.target.checked,
+                          })
+                        }
+                      />
+                      <span className="toggle-track" />
+                    </span>
                   </label>
 
-                  {/* Experimental Test Mechanics toggle */}
+                  {/* Experimental Mechanics toggle */}
                   <label
                     className="card-subtle"
                     style={{
@@ -580,22 +645,26 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     }}
                   >
                     <div>
-                      <div style={{ fontWeight: 700, fontSize: 14 }}>🧪 Тестовые карты (вне паков)</div>
+                      <div style={{ fontWeight: 700, fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <FlaskConical size={15} color="#c4b5fd" /> Экспериментальные карты
+                      </div>
                       <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                        Экспериментальные механики и спецкарты для обкатки: «Карта UNO», «Утащить за ногу», ставки и балласт.
+                        Редкие спецкарты: «Карта UNO», «Утащить за ногу», «Тройное сальто» и «Балласт».
                       </div>
                     </div>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(view.settings.enableTestCards)}
-                      onChange={(e) =>
-                        onUpdateSettings({
-                          ...view.settings,
-                          enableTestCards: e.target.checked,
-                        })
-                      }
-                      style={{ width: 20, height: 20, accentColor: '#8b5cf6', flexShrink: 0 }}
-                    />
+                    <span className="toggle-switch violet">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(view.settings.enableTestCards)}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            ...view.settings,
+                            enableTestCards: e.target.checked,
+                          })
+                        }
+                      />
+                      <span className="toggle-track" />
+                    </span>
                   </label>
                 </div>
 
@@ -607,7 +676,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   onClick={() => setShowAdvanced((v) => !v)}
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    <Settings size={15} /> ⚙ Расширенные настройки
+                    <Settings size={15} /> Расширенные настройки
                   </span>
                   {showAdvanced ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                 </button>
@@ -706,7 +775,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                           ))}
                         </div>
                       )}
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.6fr auto', gap: 8, alignItems: 'center' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, alignItems: 'center' }}>
                         <input
                           className="input"
                           placeholder="Поле (напр. Тату)"
@@ -721,8 +790,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         />
                         <button
                           type="button"
-                          className="btn btn-outline"
-                          style={{ padding: '8px 12px', fontSize: 12 }}
+                          className="btn btn-amber"
+                          style={{ padding: '9px 12px', fontSize: 12 }}
                           onClick={addCustomField}
                         >
                           Добавить
@@ -735,10 +804,31 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             </div>
           )}
         </div>
+
+        <div className="lobby-start-mobile">
+          {isHost ? (
+            <button
+              className="btn btn-primary"
+              style={{ width: '100%', padding: '14px 16px', fontSize: 15 }}
+              disabled={view.players.length < 1 || view.settings.packs.length === 0}
+              title={view.settings.packs.length === 0 ? 'Выберите хотя бы один набор карточек' : undefined}
+              onClick={onStartGame}
+            >
+              <Play size={18} />
+              {view.players.length === 1
+                ? 'Начать игру (соло)'
+                : `Начать игру • ${formatPlayersCount(view.players.length)}`}
+            </button>
+          ) : (
+            <div className="card" style={{ textAlign: 'center', color: 'var(--muted)' }}>
+              Ожидаем, пока организатор запустит игру…
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Pack Selection Modal */}
-      {showPackModal && (
+      {showPackModal && !inspectPack && (
         <div className="modal-backdrop" onClick={() => setShowPackModal(false)}>
           <div
             className="card"
@@ -754,10 +844,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
-                <h3 style={{ margin: 0 }}>Наборы карточек (Паки)</h3>
+                <h3 style={{ margin: 0 }}>Наборы карточек</h3>
                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>
                   {isHost
-                    ? 'Можно выбрать один пак или несколько — они затасуются вместе.'
+                    ? 'Нажмите на карточку, чтобы включить или отключить набор.'
                     : 'Активные наборы текущей партии.'}
                 </div>
               </div>
@@ -823,6 +913,22 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 );
               })}
             </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, paddingTop: 4, borderTop: '1px solid var(--border)' }}>
+              <span style={{ fontSize: 12, color: view.settings.packs.length === 0 ? '#f87171' : 'var(--muted)' }}>
+                {view.settings.packs.length === 0
+                  ? 'Выберите хотя бы один набор'
+                  : `Выбрано наборов: ${view.settings.packs.length}`}
+              </span>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ padding: '7px 16px', fontSize: 13 }}
+                onClick={() => setShowPackModal(false)}
+              >
+                Готово
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -884,15 +990,30 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               onClick={(e) => e.stopPropagation()}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <div>
-                  <h3 style={{ margin: 0 }}>Состав: {inspectPack.name}</h3>
-                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>{inspectPack.description}</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  {showPackModal && (
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      style={{ padding: '5px 9px', fontSize: 12, flexShrink: 0 }}
+                      onClick={() => setInspectPack(null)}
+                    >
+                      <ArrowLeft size={14} /> Наборы
+                    </button>
+                  )}
+                  <div style={{ minWidth: 0 }}>
+                    <h3 style={{ margin: 0 }}>Состав: {inspectPack.name}</h3>
+                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>{inspectPack.description}</div>
+                  </div>
                 </div>
                 <button
                   className="btn btn-outline"
-                  style={{ padding: 6 }}
+                  style={{ padding: 6, flexShrink: 0 }}
                   aria-label="Закрыть инспектор пака"
-                  onClick={() => setInspectPack(null)}
+                  onClick={() => {
+                    setInspectPack(null);
+                    setShowPackModal(false);
+                  }}
                 >
                   <X size={18} />
                 </button>
@@ -913,7 +1034,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   style={{ padding: '4px 10px', fontSize: 12 }}
                   onClick={() => setInspectFilter('adult')}
                 >
-                  🔞 Только 18+
+                  <Flame size={12} /> 18+
                 </button>
                 <button
                   type="button"
@@ -921,7 +1042,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   style={{ padding: '4px 10px', fontSize: 12 }}
                   onClick={() => setInspectFilter('absurd')}
                 >
-                  🤡 Шуточные
+                  <Sparkles size={12} /> Шуточные
                 </button>
                 <button
                   type="button"
@@ -932,7 +1053,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     setInspectTab('specials');
                   }}
                 >
-                  🧪 Тест-карты
+                  <FlaskConical size={12} /> Эксперимент
                 </button>
               </div>
 

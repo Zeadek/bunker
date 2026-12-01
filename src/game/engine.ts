@@ -1222,7 +1222,7 @@ export function startVotingPhase(state: GameState): GameState {
           ? Date.now() + state.settings.votingSeconds * 1000
           : null,
     },
-    `Голосование! В этом раунде может быть изгнано до ${kicksNeeded} чел. (или раунд будет скипнут).`
+    `Голосование! В этом раунде может быть изгнано до ${kicksNeeded} чел. (или раунд можно пропустить).`
   );
   return maybeAddBotChat(next, 'voting');
 }
@@ -1302,7 +1302,7 @@ export function resolveVotes(state: GameState): GameState {
         voterId: voter.id,
         voterName: voter.name,
         targetId,
-        targetName: 'Скипнуть раунд',
+        targetName: 'Пропустить раунд',
         weight,
       });
       continue;
@@ -1336,7 +1336,7 @@ export function resolveVotes(state: GameState): GameState {
           tiedCandidates: [],
           noSkipVoting: true,
         },
-        '🔥 Охота на ведьм не даёт уйти от ответа! Запускается повторное голосование БЕЗ возможности скипа!'
+        '🔥 Охота на ведьм не даёт уйти от ответа! Запускается повторное голосование без пропуска!'
       );
     }
     return addSystemChat(
@@ -1352,11 +1352,11 @@ export function resolveVotes(state: GameState): GameState {
           exiledIds: [],
           exiledNames: [],
           wasTie: false,
-          reason: 'Победил вариант «Скипнуть раунд» — в этом раунде никто не изгнан.',
+          reason: 'Большинство проголосовало за пропуск — в этом раунде никто не изгнан.',
           voteDetails,
         },
       },
-      'Раунд скипнут — в этом раунде все остаются в бункере.'
+      'Раунд пропущен — в этом раунде все остаются в бункере.'
     );
   }
 
@@ -1406,11 +1406,11 @@ export function resolveVotes(state: GameState): GameState {
             exiledIds: [],
             exiledNames: [],
             wasTie: true,
-            reason: `Голоса разделились поровну (${tiedNames}) — раунд скипнут, никто не изгнан.`,
+            reason: `Голоса разделились поровну (${tiedNames}) — раунд пропущен, никто не изгнан.`,
             voteDetails,
           },
         },
-        `Ничья на голосовании (${tiedNames}) — раунд скипнут, все остаются в бункере.`
+        `Ничья на голосовании (${tiedNames}) — раунд пропущен, все остаются в бункере.`
       ),
       'round_result',
       { wasTie: true }

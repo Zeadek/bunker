@@ -46,7 +46,14 @@ export const TraitText: React.FC<TraitTextProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
+  const [alignRight, setAlignRight] = useState(false);
   const wrapRef = useRef<HTMLSpanElement | null>(null);
+
+  const updatePopoverSide = () => {
+    if (!wrapRef.current || typeof window === 'undefined') return;
+    const rect = wrapRef.current.getBoundingClientRect();
+    setAlignRight(rect.left > window.innerWidth * 0.55);
+  };
 
   const { base, allNotes } = useMemo(() => {
     const parsed = splitTraitText(text);
@@ -89,56 +96,63 @@ export const TraitText: React.FC<TraitTextProps> = ({
   }
 
   return (
-    <span
-      ref={wrapRef}
-      className={`trait-hint-wrap ${className ?? ''}`.trim()}
-      style={style}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => {
-        if (!pinned) setOpen(false);
-      }}
-    >
+    <span className={`trait-hint-wrap ${className ?? ''}`.trim()} style={style}>
       <span>{base}</span>
-      <button
-        type="button"
-        className="trait-hint-btn"
-        aria-label="Показать пояснение"
-        aria-expanded={open}
-        onClick={(e) => {
-          e.stopPropagation();
-          setPinned((prev) => {
-            const next = !prev;
-            setOpen(next);
-            return next;
-          });
+      <span
+        ref={wrapRef}
+        style={{ position: 'relative', display: 'inline-flex', verticalAlign: 'middle', marginLeft: 5 }}
+        onMouseEnter={() => {
+          updatePopoverSide();
+          setOpen(true);
+        }}
+        onMouseLeave={() => {
+          if (!pinned) setOpen(false);
         }}
       >
-        !
-      </button>
-      {open && (
-        <span
-          className="trait-hint-popover"
-          role="tooltip"
-          onClick={(e) => e.stopPropagation()}
+        <button
+          type="button"
+          className="trait-hint-btn"
+          style={{ marginLeft: 0 }}
+          aria-label="Показать пояснение"
+          aria-expanded={open}
+          onClick={(e) => {
+            e.stopPropagation();
+            updatePopoverSide();
+            setPinned((prev) => {
+              const next = !prev;
+              setOpen(next);
+              return next;
+            });
+          }}
         >
-          {allNotes.map((note, idx) => (
-            <div
-              key={idx}
-              style={{
-                marginTop: idx > 0 ? 4 : 0,
-                display: 'flex',
-                alignItems: 'baseline',
-                gap: 6,
-                fontSize: 12,
-                lineHeight: 1.35,
-              }}
-            >
-              <span style={{ color: 'var(--amber)', fontWeight: 700 }}>•</span>
-              <span>{note}</span>
-            </div>
-          ))}
-        </span>
-      )}
+          !
+        </button>
+        {open && (
+          <span
+            className="trait-hint-popover"
+            style={alignRight ? { left: 'auto', right: 0 } : { left: 0, right: 'auto' }}
+            role="tooltip"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {allNotes.map((note, idx) => (
+              <div
+                key={idx}
+                style={{
+                  marginTop: idx > 0 ? 4 : 0,
+                  display: 'flex',
+                  alignItems: 'baseline',
+                  gap: 6,
+                  fontSize: 12,
+                  lineHeight: 1.35,
+                }}
+              >
+                <span style={{ color: 'var(--amber)', fontWeight: 700 }}>•</span>
+                <span>{note}</span>
+              </div>
+            ))}
+          </span>
+        )}
+      </span>
     </span>
   );
 };

@@ -1,7 +1,7 @@
 {
-  "name": "БУНКЕР // P2P",
-  "short_name": "Бункер P2P",
-  "description": "Кроссплатформенная игра Бункер с P2P подключением через WebRTC",
+  "name": "Бункер",
+  "short_name": "Бункер",
+  "description": "Социальная игра на выживание для компании друзей",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#0b0f14",

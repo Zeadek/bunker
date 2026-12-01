@@ -469,7 +469,7 @@ export function App() {
     localStorage.setItem('bunker_p2p_name', name);
     setSavedName(name);
     setErrorText(null);
-    setStatusText('Запуск P2P-комнаты…');
+    setStatusText('Создание комнаты…');
 
     const code = generateRoomCode();
     const initial = createInitialState(code, playerId, name);

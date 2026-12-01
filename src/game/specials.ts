@@ -102,14 +102,14 @@ export const SPECIAL_CARD_TEMPLATES: Array<Omit<SpecialCard, 'id' | 'used'>> = [
   },
   {
     type: 'add_bonus_trait',
-    title: 'Тайный козырь (+поле)',
+    title: 'Тайный козырь',
     description: 'Добавляет выбранному игроку (или себе) новое дополнительное поле со случайным фактом или предметом.',
     needsTargetPlayer: true,
     allowSelfTarget: true,
   },
   {
     type: 'remove_trait',
-    title: 'Шредер досье (-поле)',
+    title: 'Шредер досье',
     description: 'Безвозвратно удаляет указанную характеристику у выбранного игрока или у себя!',
     needsTargetPlayer: true,
     allowSelfTarget: true,
@@ -261,7 +261,7 @@ export const SPECIAL_CARD_TEMPLATES: Array<Omit<SpecialCard, 'id' | 'used'>> = [
     type: 'uno_reverse',
     title: 'Карта UNO (Реверс)',
     description:
-      '🧪 Тест: снимает с вас немоту и даёт неприкосновенность, а выбранному игроку возвращает тишину (лишает голоса) на этот раунд!',
+      'Снимает с вас немоту и даёт неприкосновенность, а выбранному игроку возвращает тишину (лишает голоса) на этот раунд!',
     isTest: true,
     needsTargetPlayer: true,
     allowSelfTarget: false,
@@ -270,7 +270,7 @@ export const SPECIAL_CARD_TEMPLATES: Array<Omit<SpecialCard, 'id' | 'used'>> = [
     type: 'drag_on_exile',
     title: 'Схватить за ногу',
     description:
-      '🧪 Тест: привязываетесь к выбранному игроку на этот раунд — если вас изгонят на голосовании, он вылетает вместе с вами (если без иммунитета)!',
+      'Привязываетесь к выбранному игроку на этот раунд — если вас изгонят на голосовании, он вылетает вместе с вами (если без иммунитета)!',
     isTest: true,
     needsTargetPlayer: true,
     allowSelfTarget: false,
@@ -279,14 +279,14 @@ export const SPECIAL_CARD_TEMPLATES: Array<Omit<SpecialCard, 'id' | 'used'>> = [
     type: 'triple_flip',
     title: 'Тройное сальто',
     description:
-      '🧪 Тест: акробатический уворот! Даёт неприкосновенность от изгнания (и срывает чужую хватку, если вас пытались утащить за ногу).',
+      'Акробатический уворот: даёт неприкосновенность от изгнания и срывает чужую хватку, если вас пытались утащить за ногу.',
     isTest: true,
   },
   {
     type: 'dump_ballast',
     title: 'Подкинуть балласт',
     description:
-      '🧪 Тест: подбрасывает выбранному игроку вскрытый бесполезный груз («Долг по микрокредиту» / «Труп крысы»), который портит ему рейтинг и репутацию!',
+      'Подбрасывает выбранному игроку вскрытый бесполезный груз («Долг по микрокредиту» / «Труп крысы»), портящий ему репутацию!',
     isTest: true,
     needsTargetPlayer: true,
     allowSelfTarget: false,
