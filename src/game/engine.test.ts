@@ -12,9 +12,11 @@ import {
   addBotPlayer,
   addOrReconnectPlayer,
   castVote,
+  chooseDungeonCombat,
   computeAutoBunkerSeats,
   computeKicksSchedule,
   createInitialState,
+  distributeDungeonLoot,
   evaluateBunkerSurvival,
   formatRolledTrait,
   getPlayerView,
@@ -25,9 +27,11 @@ import {
   revealBonusTrait,
   revealTrait,
   runBotTurn,
+  startDiscussionPhase,
   startGame,
   startRevealPhase,
   startVotingPhase,
+  transferBonusTrait,
   useBonusTraitAbility,
   useSpecialCard,
   useTraitAbility,
@@ -1024,5 +1028,261 @@ describe('Bunker game engine', () => {
     const unoRes = useSpecialCard(balRes.state, 'p2', 'sc-uno', 'p1');
     expect(unoRes.state.players.find((p) => p.id === 'p2')?.hasImmunity).toBe(true);
     expect(unoRes.state.players.find((p) => p.id === 'p1')?.voteWeight).toBe(0);
+  });
+
+  it('handles Light/Kira bot: hides pocket, transforms on steal_pocket, targets thief, and allows thief to use death_note', () => {
+    let state = createInitialState('KIRA1', 'p1', 'Вор');
+    state = addOrReconnectPlayer(state, 'p2', 'Свидетель').state;
+    state = {
+      ...state,
+      settings: { ...state.settings, easterEggBotChance: 1 },
+    };
+    state = addBotPlayer(state).state;
+    const spawnedBot = state.players.find((p) => p.isBot)!;
+    expect(spawnedBot.isEasterEgg).toBe(true);
+
+    // Ensure the bot is Бот Лайт for deterministic test
+    state = {
+      ...state,
+      players: state.players.map((p) =>
+        p.id === spawnedBot.id
+          ? {
+              ...p,
+              name: 'Бот Лайт',
+              traits: {
+                ...p.traits,
+                pocket: { category: 'pocket', value: 'Тетрадь смерти (чёрная обложка и ручка)', revealed: false },
+              },
+            }
+          : p
+      ),
+    };
+    state = startGame(state).state;
+
+    // On reveal turn, Light must not reveal pocket while other traits are hidden
+    state = {
+      ...state,
+      phase: 'reveal',
+      turnOrder: [spawnedBot.id, 'p1', 'p2'],
+      currentTurnIndex: 0,
+    };
+    const botTurnRes = runBotTurn(state);
+    expect(botTurnRes.acted).toBe(true);
+    const lightAfterReveal = botTurnRes.state.players.find((p) => p.id === spawnedBot.id)!;
+    expect(lightAfterReveal.traits.pocket.revealed).toBe(false);
+    expect(lightAfterReveal.name).toBe('Бот Лайт');
+
+    // p1 steals Light's pocket via steal_pocket ability
+    state = {
+      ...botTurnRes.state,
+      phase: 'discussion',
+      players: botTurnRes.state.players.map((p) =>
+        p.id === 'p1'
+          ? {
+              ...p,
+              traits: {
+                ...p.traits,
+                pocket: { category: 'pocket', value: 'Отмычка и набор карманника', revealed: true },
+              },
+            }
+          : p
+      ),
+    };
+    const stealRes = useTraitAbility(state, 'p1', 'pocket', spawnedBot.id);
+    expect(stealRes.error).toBeUndefined();
+    const kira = stealRes.state.players.find((p) => p.id === spawnedBot.id)!;
+    expect(kira.name).toBe('Бот Кира ★');
+    expect(kira.kiraTransformed).toBe(true);
+    expect(kira.grudgeTargetId).toBe('p1');
+    expect(stealRes.state.chat.some((m) => m.senderId === spawnedBot.id && m.text === 'Просто я — Кира.')).toBe(true);
+
+    // Kira cannot use death_note directly, while thief p1 can eliminate p2 with stolen Тетрадь смерти
+    const p1Thief = stealRes.state.players.find((p) => p.id === 'p1')!;
+    const stolenNote = p1Thief.bonusTraits.find((b) => b.value.includes('Тетрадь смерти'));
+    expect(stolenNote).toBeDefined();
+    const noteRes = useBonusTraitAbility(stealRes.state, 'p1', stolenNote!.id, 'p2');
+    expect(noteRes.error).toBeUndefined();
+    expect(noteRes.state.players.find((p) => p.id === 'p2')?.alive).toBe(false);
+
+    // On voting, Kira votes for grudge target p1
+    const voteState: GameState = {
+      ...stealRes.state,
+      phase: 'voting',
+      round: 2,
+      kicksPerRound: [0, 1],
+      votes: {},
+    };
+    const kiraVote = runBotTurn(voteState);
+    expect(kiraVote.acted).toBe(true);
+    expect(kiraVote.state.votes[spawnedBot.id]).toBe('p1');
+  });
+
+  it('handles portal_escape victory without ending the game for remaining players', () => {
+    let state = createInitialState('RICK1', 'p1', 'Хост');
+    state = addOrReconnectPlayer(state, 'p2', 'Игрок 2').state;
+    state = addOrReconnectPlayer(state, 'p3', 'Игрок 3').state;
+    state = startGame(state).state;
+
+    state = {
+      ...state,
+      phase: 'discussion',
+      players: state.players.map((p) =>
+        p.id === 'p2'
+          ? {
+              ...p,
+              traits: {
+                ...p.traits,
+                pocket: { category: 'pocket', value: 'Портальная пушка (осталось 2 заряда)', revealed: true },
+              },
+            }
+          : p
+      ),
+    };
+
+    const escapeRes = useTraitAbility(state, 'p2', 'pocket', 'p2');
+    expect(escapeRes.error).toBeUndefined();
+    const p2 = escapeRes.state.players.find((p) => p.id === 'p2')!;
+    expect(p2.alive).toBe(false);
+    expect(p2.escapedVictory).toBe(true);
+    expect(escapeRes.state.phase).toBe('discussion');
+  });
+
+  it('combines medallion halves on transferBonusTrait and protects health from harm', () => {
+    let state = createInitialState('MEDAL1', 'p1', 'Игрок 1');
+    state = addOrReconnectPlayer(state, 'p2', 'Игрок 2').state;
+    state = startGame(state).state;
+
+    state = {
+      ...state,
+      phase: 'discussion',
+      players: state.players.map((p) => {
+        if (p.id === 'p1') {
+          return {
+            ...p,
+            bonusTraits: [
+              { id: 'b-sun', label: 'Талисман', value: 'Половинка медальона: Солнце', revealed: true },
+            ],
+          };
+        }
+        if (p.id === 'p2') {
+          return {
+            ...p,
+            traits: {
+              ...p.traits,
+              gear: { category: 'gear', value: 'Боевой топор (атака)', revealed: true },
+            },
+            bonusTraits: [
+              { id: 'b-moon', label: 'Талисман', value: 'Половинка медальона: Луна', revealed: true },
+            ],
+          };
+        }
+        return p;
+      }),
+    };
+
+    const trRes = transferBonusTrait(state, 'p2', 'b-moon', 'p1');
+    expect(trRes.error).toBeUndefined();
+    const p1 = trRes.state.players.find((p) => p.id === 'p1')!;
+    expect(p1.medallionImmunity).toBe(true);
+    expect(p1.traits.health.value).toContain('Абсолютно здоров');
+    expect(p1.bonusTraits.some((b) => b.value.includes('Целый медальон'))).toBe(true);
+
+    const harmRes = useTraitAbility(trRes.state, 'p2', 'gear', 'p1');
+    expect(harmRes.error).toBeUndefined();
+    expect(harmRes.state.players.find((p) => p.id === 'p1')?.traits.health.value).toContain('Абсолютно здоров');
+  });
+
+  it('masks blood_communion rot stages for others and forces monster transformation on game_over', () => {
+    let state = createInitialState('BLOOD1', 'p1', 'Игрок 1');
+    state = addOrReconnectPlayer(state, 'p2', 'Игрок 2').state;
+    state = addOrReconnectPlayer(state, 'p3', 'Игрок 3').state;
+    state = {
+      ...state,
+      settings: { ...state.settings, bunkerSeats: 2 },
+    };
+    state = startGame(state).state;
+
+    state = {
+      ...state,
+      phase: 'discussion',
+      round: 1,
+      kicksPerRound: [0, 1, 1],
+      players: state.players.map((p) =>
+        p.id === 'p1'
+          ? {
+              ...p,
+              traits: {
+                ...p.traits,
+                health: { category: 'health', value: 'Проказа [Средняя стадия]', revealed: true },
+              },
+              bonusTraits: [
+                { id: 'b-blood', label: 'Ритуал', value: 'Причастие крови (тайное исцеление)', revealed: true },
+              ],
+            }
+          : p
+      ),
+    };
+
+    const useRes = useBonusTraitAbility(state, 'p1', 'b-blood', 'p1');
+    expect(useRes.error).toBeUndefined();
+    expect(useRes.state.players.find((p) => p.id === 'p1')?.bloodCommunionStage).toBe(0);
+
+    // Advance to round 2 -> stage 1 ('Бледная кожа'), still masked as 'Полностью здоров' to p2
+    const r2State = proceedAfterRoundResult(useRes.state, true);
+    expect(r2State.players.find((p) => p.id === 'p1')?.traits.health.value).toBe('Бледная кожа');
+    const p2View = getPlayerView(r2State, 'p2');
+    expect(p2View.players.find((p) => p.id === 'p1')?.revealedTraits.health).toBe('Полностью здоров');
+
+    // Trigger game_over -> blood_communion must proc into Amorphous Monster
+    const almostOver: GameState = {
+      ...r2State,
+      players: r2State.players.map((p) => (p.id === 'p3' ? { ...p, alive: false } : p)),
+    };
+    const overState = proceedAfterRoundResult(almostOver, true);
+    expect(overState.phase).toBe('game_over');
+    const monster = overState.players.find((p) => p.id === 'p1')!;
+    expect(monster.isAmorphousMonster).toBe(true);
+    expect(monster.traits.biology.value).toContain('Бесплоден');
+    const survival = evaluateBunkerSurvival(getPlayerView(overState, 'p2'));
+    expect(survival.unresolvedIssues.some((i) => i.includes('Аморфный монстр'))).toBe(true);
+  });
+
+  it('activates F&H dungeon quest only on pure fear_hunger pack and completes combat + closed loot distribution', () => {
+    let mixed = createInitialState('MIX1', 'p1', 'Хост');
+    mixed = addOrReconnectPlayer(mixed, 'p2', 'Игрок 2').state;
+    mixed = { ...mixed, settings: { ...mixed.settings, packs: ['classic', 'fear_hunger'] } };
+    mixed = startGame(mixed).state;
+    mixed = startDiscussionPhase(mixed);
+    expect(mixed.dungeon ?? null).toBeNull();
+
+    let pure = createInitialState('FHQ1', 'p1', 'Кахара');
+    pure = addOrReconnectPlayer(pure, 'p2', 'Дарсе').state;
+    pure = { ...pure, settings: { ...pure.settings, packs: ['fear_hunger'] } };
+    pure = startGame(pure).state;
+    pure = startDiscussionPhase(pure);
+    expect(pure.dungeon).toBeDefined();
+    expect(pure.dungeon?.step).toBe('combat');
+
+    const c1 = chooseDungeonCombat(pure, 'p1', 'vanguard');
+    expect(c1.error).toBeUndefined();
+    const c2 = chooseDungeonCombat(c1.state, 'p2', 'trick');
+    expect(c2.error).toBeUndefined();
+    expect(c2.state.dungeon?.step).toBe('loot');
+    const distId = c2.state.dungeon?.distributorId!;
+    const otherId = distId === 'p1' ? 'p2' : 'p1';
+
+    // Non-distributor cannot see lootPool in PlayerView
+    expect(getPlayerView(c2.state, otherId).dungeon?.lootPool.length).toBe(0);
+    const distLootPool = getPlayerView(c2.state, distId).dungeon?.lootPool ?? [];
+    expect(distLootPool.length).toBe(2);
+
+    const distRes = distributeDungeonLoot(c2.state, distId, {
+      p1: distLootPool[0].id,
+      p2: distLootPool[1].id,
+    });
+    expect(distRes.error).toBeUndefined();
+    expect(distRes.state.dungeon?.step).toBe('done');
+    expect(distRes.state.players.find((p) => p.id === 'p1')?.bonusTraits.some((b) => b.id === distLootPool[0].id && !b.revealed)).toBe(true);
+    expect(distRes.state.players.find((p) => p.id === 'p2')?.bonusTraits.some((b) => b.id === distLootPool[1].id && !b.revealed)).toBe(true);
   });
 });

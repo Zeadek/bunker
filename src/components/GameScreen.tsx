@@ -22,7 +22,9 @@ import { getAbilityShortBadge, getBonusTraitAbility, getTraitAbility } from '../
 import { mergePacks } from '../game/data';
 import { SKIP_VOTE_ID, evaluateBunkerSurvival } from '../game/engine';
 import { TraitText } from './TraitText';
+import { DungeonQuestCard } from './DungeonQuestCard';
 import {
+  DungeonCombatChoice,
   GamePhase,
   Player,
   PlayerView,
@@ -50,6 +52,10 @@ interface GameScreenProps {
     targetPlayerId?: string,
     targetCategory?: TraitCategory
   ) => void;
+  onTransferBonusTrait?: (bonusId: string, targetPlayerId: string) => void;
+  onDungeonCombatChoice?: (choice: DungeonCombatChoice) => void;
+  onDungeonResolveCombat?: () => void;
+  onDungeonDistributeLoot?: (assignments: Record<string, string>) => void;
   onCastVote: (targetPlayerId: string) => void;
   onSendChat: (text: string) => void;
   onHostNextPhase: () => void;
@@ -213,6 +219,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   onUseSpecial,
   onUseTraitAbility,
   onUseBonusAbility,
+  onTransferBonusTrait,
+  onDungeonCombatChoice,
+  onDungeonResolveCombat,
+  onDungeonDistributeLoot,
   onCastVote,
   onSendChat,
   onHostNextPhase,
@@ -231,6 +241,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     typeof window !== 'undefined' ? window.innerWidth >= 960 : true
   );
   const [showExiledDossier, setShowExiledDossier] = useState(false);
+  const [transferBonusId, setTransferBonusId] = useState<string | null>(null);
   const [unreadChat, setUnreadChat] = useState(0);
   const lastSeenChatCountRef = useRef(view.chat.length);
   const [chatInput, setChatInput] = useState('');
@@ -565,26 +576,57 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                         )}
                       </div>
 
-                      {bonusAbility && me.alive && view.phase !== 'game_over' && onUseBonusAbility && (
-                        <div style={{ display: 'flex', justifyContent: 'flex-end', borderTop: '1px solid var(--border)', paddingTop: 5 }}>
-                          {bonusUsed ? (
-                            <span className="badge" style={{ fontSize: 11 }}>Способность использована</span>
-                          ) : (
-                            <button
-                              className="btn btn-outline"
-                              disabled={!bt.revealed}
-                              title={!bt.revealed ? 'Сначала вскройте эту карточку' : bonusAbility.description}
-                              style={{
-                                padding: '4px 9px',
-                                fontSize: 11,
-                                borderColor: bt.revealed ? 'var(--amber)' : 'var(--border)',
-                                color: bt.revealed ? 'var(--amber)' : 'var(--muted)',
-                                opacity: bt.revealed ? 1 : 0.55,
-                              }}
-                              onClick={() => openBonusAbilityModal(bt.id, bonusAbility)}
-                            >
-                              <Zap size={12} /> {bonusAbility.title}
-                            </button>
+                      {(bonusAbility || onTransferBonusTrait) && me.alive && view.phase !== 'game_over' && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid var(--border)', paddingTop: 5 }}>
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}>
+                            {onTransferBonusTrait && view.players.some((pl) => pl.alive && pl.id !== me.id) && (
+                              <button
+                                className="btn btn-outline"
+                                style={{ padding: '4px 9px', fontSize: 11 }}
+                                onClick={() => setTransferBonusId(transferBonusId === bt.id ? null : bt.id)}
+                              >
+                                🤝 Передать
+                              </button>
+                            )}
+                            {bonusAbility && onUseBonusAbility && (bonusUsed ? (
+                              <span className="badge" style={{ fontSize: 11 }}>Способность использована</span>
+                            ) : (
+                              <button
+                                className="btn btn-outline"
+                                disabled={!bt.revealed}
+                                title={!bt.revealed ? 'Сначала вскройте эту карточку' : bonusAbility.description}
+                                style={{
+                                  padding: '4px 9px',
+                                  fontSize: 11,
+                                  borderColor: bt.revealed ? 'var(--amber)' : 'var(--border)',
+                                  color: bt.revealed ? 'var(--amber)' : 'var(--muted)',
+                                  opacity: bt.revealed ? 1 : 0.55,
+                                }}
+                                onClick={() => openBonusAbilityModal(bt.id, bonusAbility)}
+                              >
+                                <Zap size={12} /> {bonusAbility.title}
+                              </button>
+                            ))}
+                          </div>
+                          {transferBonusId === bt.id && onTransferBonusTrait && (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+                              <span style={{ fontSize: 11, color: 'var(--muted)' }}>Кому:</span>
+                              {view.players
+                                .filter((pl) => pl.alive && pl.id !== me.id)
+                                .map((pl) => (
+                                  <button
+                                    key={pl.id}
+                                    className="btn btn-outline"
+                                    style={{ padding: '2px 7px', fontSize: 11 }}
+                                    onClick={() => {
+                                      onTransferBonusTrait(bt.id, pl.id);
+                                      setTransferBonusId(null);
+                                    }}
+                                  >
+                                    {pl.name}
+                                  </button>
+                                ))}
+                            </div>
                           )}
                         </div>
                       )}
@@ -712,10 +754,17 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                       </span>
                     )}
                     {p.silenced && <span className="badge badge-danger">🤐 Лишён голоса</span>}
+                    {p.medallionImmunity && <span className="badge badge-ok">🏅 Неуязвим</span>}
+                    {p.isAmorphousMonster && <span className="badge badge-danger">🧬 Монстр</span>}
                     {view.phase === 'voting' && view.votedPlayerIds.includes(p.id) && (
                       <span className="badge badge-ok">✓ Голос отдан</span>
                     )}
-                    {!p.alive && <span className="badge badge-danger">Изгнан</span>}
+                    {!p.alive &&
+                      (p.escapedVictory ? (
+                        <span className="badge badge-ok">🌀 В другой реальности ★</span>
+                      ) : (
+                        <span className="badge badge-danger">Изгнан</span>
+                      ))}
                     {!p.connected && <span className="badge">Офлайн</span>}
                     {isTurn && <span className="badge badge-amber">Ходит</span>}
                   </div>
@@ -1058,6 +1107,38 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           </div>
         )}
 
+        {view.phase === 'discussion' &&
+          view.dungeon &&
+          onDungeonCombatChoice &&
+          onDungeonResolveCombat &&
+          onDungeonDistributeLoot && (
+            <DungeonQuestCard
+              dungeon={view.dungeon}
+              meId={me?.id ?? ''}
+              meAlive={Boolean(me?.alive)}
+              isHost={isHost}
+              players={view.players}
+              onCombatChoice={onDungeonCombatChoice}
+              onResolveCombat={onDungeonResolveCombat}
+              onDistributeLoot={onDungeonDistributeLoot}
+            />
+          )}
+
+        {me?.bloodCommunionStage !== undefined && !me.isAmorphousMonster && view.phase !== 'game_over' && (
+          <div
+            style={{
+              padding: '7px 12px',
+              borderRadius: 9,
+              background: 'rgba(185, 28, 28, 0.14)',
+              border: '1px solid rgba(239, 68, 68, 0.35)',
+              fontSize: 12,
+              color: '#fca5a5',
+            }}
+          >
+            🩸 Личное ощущение («Причастие крови»): стадия разложения {me.bloodCommunionStage}/4 — для других вы пока выглядите здоровым.
+          </div>
+        )}
+
         {/* Phase / Result Banner */}
         {errorText && (
           <div className="badge badge-danger" style={{ padding: 10 }}>
@@ -1121,6 +1202,16 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 </strong>
                 . {survival.summary}
               </div>
+
+              {view.players.some((p) => p.escapedVictory) && (
+                <div style={{ fontSize: 13, color: '#34d399', fontWeight: 600 }}>
+                  🌀 Сбежали в другую реальность (авто-победа ★):{' '}
+                  {view.players
+                    .filter((p) => p.escapedVictory)
+                    .map((p) => p.name)
+                    .join(', ')}
+                </div>
+              )}
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
                 {survival.resolvedThreats.length > 0 && (

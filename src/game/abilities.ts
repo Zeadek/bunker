@@ -348,10 +348,44 @@ const ABILITY_BADGES: Record<TraitAbilityKind, string> = {
   coin_flip: '🪙 Монетка',
   evolve_self: '✨ Эволюция',
   gamble_steal: '🎲 Риск-кража',
+  death_note: '📓 Тетрадь',
+  portal_escape: '🌀 Портал',
+  blood_communion: '🩸 Причастие',
 };
 
 export function resolveAbilityFromText(value: string): TraitAbilityInfo | null {
   const lower = value.toLowerCase();
+
+  if (lower.includes('тетрадь смерти')) {
+    return {
+      kind: 'death_note',
+      title: 'Тетрадь смерти',
+      description: 'Записать имя любого живого игрока, выводя его из игры (1 раз).',
+      needsTargetPlayer: true,
+      canTargetSelf: false,
+    };
+  }
+
+  if (lower.includes('портальная пушка')) {
+    return {
+      kind: 'portal_escape',
+      title: 'Портальный побег',
+      description: 'Открыть портал в другую реальность (авто-победа ★, игра для остальных продолжается).',
+      needsTargetPlayer: false,
+      canTargetSelf: true,
+    };
+  }
+
+  if (lower.includes('причастие плоти') || lower.includes('причастие крови')) {
+    return {
+      kind: 'blood_communion',
+      title: 'Причастие крови',
+      description:
+        'Маскирует здоровье под «Полностью здоров», но запускает скрытое разложение до Аморфного монстра.',
+      needsTargetPlayer: false,
+      canTargetSelf: true,
+    };
+  }
 
   if (lower.includes('брак плоти')) {
     return {

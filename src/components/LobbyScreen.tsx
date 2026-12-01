@@ -155,7 +155,27 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   <Users size={18} color="var(--amber)" />
                   Игроки ({view.players.length} / {view.settings.maxPlayers})
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  {isHost && (
+                    <select
+                      className="input"
+                      title="Шанс появления редкого ★-бота"
+                      aria-label="Шанс появления ★-бота"
+                      style={{ padding: '4px 8px', fontSize: 12, width: 'auto', minHeight: 0 }}
+                      value={String(view.settings.easterEggBotChance ?? 0.05)}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...view.settings,
+                          easterEggBotChance: Number(e.target.value),
+                        })
+                      }
+                    >
+                      <option value="0">★ 0%</option>
+                      <option value="0.05">★ 5%</option>
+                      <option value="0.25">★ 25%</option>
+                      <option value="1">★ 100%</option>
+                    </select>
+                  )}
                   {isHost && onAddBot && (
                     <button
                       type="button"

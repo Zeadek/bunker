@@ -6,6 +6,16 @@ import {
   isHealthyStatus,
 } from './abilities';
 import { scorePlayer, scoreTraitCard } from './scoring';
+import { maybeAddBotChat, postDirectBotMessage } from './botChat';
+import {
+  DungeonEngineHelpers,
+  createDungeonFloor,
+  isFearHungerQuestActive,
+  resolveDungeonCombat,
+  runDungeonBotTurn,
+  submitDungeonCombatChoice,
+  submitDungeonDistribution,
+} from './dungeonQuest';
 import {
   BUNKER_ARCHETYPES,
   BUNKER_LOCATIONS,
@@ -27,6 +37,7 @@ import {
   BunkerRoomStatus,
   BunkerStats,
   ChatMessage,
+  DungeonCombatChoice,
   GameState,
   PackId,
   Player,
@@ -69,6 +80,145 @@ export function addSystemChat(state: GameState, text: string): GameState {
   };
 }
 
+function checkLightKiraExposure(state: GameState, offenderId?: string): GameState {
+  const light = state.players.find(
+    (p) => p.name === 'Бот Лайт' && !p.kiraTransformed
+  );
+  if (!light) return state;
+
+  const pocket = light.traits.pocket;
+  const exposedOrStolen =
+    pocket.revealed ||
+    pocket.removed ||
+    !pocket.value.toLowerCase().includes('тетрадь смерти');
+  if (!exposedOrStolen) return state;
+
+  const grudgeId =
+    offenderId && offenderId !== light.id ? offenderId : light.grudgeTargetId;
+
+  const updatedPlayers = state.players.map((p) =>
+    p.id === light.id
+      ? {
+          ...p,
+          name: 'Бот Кира ★',
+          kiraTransformed: true,
+          grudgeTargetId: grudgeId,
+        }
+      : p
+  );
+
+  let next: GameState = { ...state, players: updatedPlayers };
+  next = postDirectBotMessage(next, light.id, 'Просто я — Кира.', false);
+  next = addSystemChat(next, '⚡ Бот Лайт сбрасывает маску — теперь это Бот Кира ★!');
+  return next;
+}
+
+function safeHarmHealth(player: Player): string {
+  if (player.medallionImmunity || player.isAmorphousMonster) {
+    return player.traits.health.value;
+  }
+  return applyHarmToHealth(player.traits.health.value);
+}
+
+function combineMedallionIfReady(player: Player): { player: Player; combined: boolean } {
+  if (player.medallionImmunity) return { player, combined: false };
+  const sunIdx = player.bonusTraits.findIndex((b) => {
+    const low = b.value.toLowerCase();
+    return low.includes('половинка медальона') && low.includes('солнц');
+  });
+  const moonIdx = player.bonusTraits.findIndex((b) => {
+    const low = b.value.toLowerCase();
+    return low.includes('половинка медальона') && low.includes('лун');
+  });
+  if (sunIdx === -1 || moonIdx === -1 || sunIdx === moonIdx) {
+    return { player, combined: false };
+  }
+  const remaining = player.bonusTraits.filter((_, idx) => idx !== sunIdx && idx !== moonIdx);
+  const wholeMedallion: BonusTrait = {
+    id: uid('medallion'),
+    label: 'Артефакт',
+    value: 'Целый медальон Древнего бога (абсолютное здоровье)',
+    revealed: true,
+  };
+  return {
+    combined: true,
+    player: {
+      ...player,
+      medallionImmunity: true,
+      bonusTraits: [...remaining, wholeMedallion],
+      traits: {
+        ...player.traits,
+        health: {
+          ...player.traits.health,
+          value: 'Абсолютно здоров (Неуязвим)',
+        },
+      },
+    },
+  };
+}
+
+const BLOOD_COMMUNION_LABELS: Record<number, string> = {
+  1: 'Бледная кожа',
+  2: 'Трупные пятна',
+  3: 'Разложение плоти',
+  4: 'Аморфный монстр (неуязвим к болезням)',
+};
+
+function advanceBloodCommunion(state: GameState, forceFinalReveal = false): GameState {
+  const logs: string[] = [];
+  const updatedPlayers = state.players.map((p) => {
+    if (!p.alive || p.bloodCommunionStage === undefined || p.isAmorphousMonster) {
+      return p;
+    }
+    const nextStage = forceFinalReveal ? 4 : Math.min(4, p.bloodCommunionStage + 1);
+    if (nextStage >= 4) {
+      logs.push(
+        `🩸 Проклятие «Причастия крови» срабатывает! Плоть ${p.name} расплывается — теперь это Аморфный монстр (бесплоден)!`
+      );
+      return {
+        ...p,
+        bloodCommunionStage: 4,
+        isAmorphousMonster: true,
+        traits: {
+          ...p.traits,
+          health: {
+            ...p.traits.health,
+            value: BLOOD_COMMUNION_LABELS[4],
+            revealed: true,
+          },
+          biology: {
+            ...p.traits.biology,
+            value: 'Бесплоден (Аморфная мутация)',
+            revealed: true,
+          },
+        },
+      };
+    }
+    const nextHealthVal = BLOOD_COMMUNION_LABELS[nextStage] ?? p.traits.health.value;
+    if (nextStage === 3) {
+      logs.push(`⚠️ Запах разложения больше не скрыть: здоровье ${p.name} — «${nextHealthVal}»!`);
+    }
+    return {
+      ...p,
+      bloodCommunionStage: nextStage,
+      traits: {
+        ...p.traits,
+        health: {
+          ...p.traits.health,
+          value: nextHealthVal,
+          revealed: nextStage === 3 ? true : p.traits.health.revealed,
+        },
+      },
+    };
+  });
+
+  let next: GameState = { ...state, players: updatedPlayers };
+  for (const log of logs) {
+    next = addSystemChat(next, log);
+  }
+  return next;
+}
+
 export function createInitialState(
   roomCode: string,
   hostId: string,
@@ -93,6 +243,7 @@ export function createInitialState(
         enabledTraits: [...TRAIT_ORDER],
         customFields: [],
         specialCardsPerPlayer: 2,
+        easterEggBotChance: 0.05,
         maxPlayers: 12,
         bunkerSeats: 0,
         turnSeconds: 45,
@@ -165,11 +316,11 @@ const EASTER_EGG_BOTS: Array<{
   traits: Partial<Record<TraitCategory, string>>;
 }> = [
   {
-    name: 'Бот Ягами',
+    name: 'Бот Лайт',
     traits: {
       profession: 'Юрист по корпоративному праву (Мастер)',
       pocket: 'Тетрадь смерти (чёрная обложка и ручка)',
-      fact: 'Никогда не прощает врагов и записывает их имена',
+      fact: 'Верит, что способен построить идеальный новый мир',
       phobia: 'Боязнь потерять контроль',
     },
   },
@@ -291,6 +442,43 @@ const EASTER_EGG_BOTS: Array<{
       fact: 'Один раз уже выкинула ксеноморфа в шлюз и повторит с вами',
     },
   },
+  {
+    name: 'Бот Солид Снейк',
+    packs: ['classic', 'space'],
+    traits: {
+      profession: 'Спецагент скрытного проникновения (Мастер)',
+      gear: 'Картонная коробка тактического назначения',
+      pocket: 'Бандана с бесконечными патронами',
+      fact: 'Прячется в картонной коробке даже внутри бункера',
+    },
+  },
+  {
+    name: 'Бот Гордон',
+    packs: ['classic', 'space'],
+    traits: {
+      profession: 'Физик-теоретик из Чёрной Мезы (Эксперт)',
+      gear: 'Красная монтировка и костюм HEV (атака и защита)',
+      fact: 'Не произнёс ни слова с момента катастрофы, но все его боятся',
+    },
+  },
+  {
+    name: 'Бот Доктор Кто',
+    packs: ['classic', 'fantasy', 'space'],
+    traits: {
+      profession: 'Повелитель времени (ремонт и наука) (Мастер)',
+      pocket: 'Звуковая отвёртка (ремонт отсеков, кроме дерева)',
+      fact: 'Утверждает, что снаружи бункер меньше, чем внутри',
+    },
+  },
+  {
+    name: 'Бот Джокер',
+    packs: ['classic'],
+    traits: {
+      profession: 'Агент хаоса и стендап-комик (Опытный)',
+      pocket: 'Краплёная колода с одной картой Джокера',
+      fact: 'Хочет просто посмотреть, как горит этот бункер',
+    },
+  },
 ];
 
 export function addBotPlayer(
@@ -305,8 +493,9 @@ export function addBotPlayer(
   }
   const usedNames = new Set(state.players.map((p) => p.name));
 
+  const eggChance = state.settings.easterEggBotChance ?? 0.05;
   const shouldSpawnEgg =
-    forceEasterEgg === true || (forceEasterEgg !== false && Math.random() < 0.05);
+    forceEasterEgg === true || (forceEasterEgg !== false && Math.random() < eggChance);
   const allAvailableEggs = EASTER_EGG_BOTS.filter((e) => !usedNames.has(e.name));
   const packMatchingEggs = allAvailableEggs.filter(
     (e) => !e.packs || e.packs.some((p) => state.settings.packs.includes(p))
@@ -815,6 +1004,7 @@ export function startGame(state: GameState): { state: GameState; error?: string 
     next,
     `Наборы: ${activePackNames || 'Классический'}. Катастрофа: ${catastrophe.title}. Мест в бункере: ${capacity} из ${players.length}${fhSeatNote}.`
   );
+  next = maybeAddBotChat(next, 'game_start');
   return { state: next };
 }
 
@@ -862,6 +1052,12 @@ export function revealTrait(
     { ...state, players: updatedPlayers },
     `${player.name} вскрывает «${TRAIT_LABELS[category]}»: ${player.traits[category].value}`
   );
+  next = checkLightKiraExposure(next, playerId);
+  next = maybeAddBotChat(next, 'reveal', {
+    actorId: playerId,
+    category,
+    value: player.traits[category].value,
+  });
 
   // Advance turn to next alive player who hasn't revealed this round
   next = advanceRevealTurn(next);
@@ -948,6 +1144,7 @@ export function startRevealPhase(state: GameState): GameState {
     {
       ...state,
       phase: 'reveal',
+      dungeon: null,
       players: resetPlayers,
       currentTurnIndex: Math.max(0, firstIndex),
       phaseEndsAt:
@@ -960,10 +1157,12 @@ export function startRevealPhase(state: GameState): GameState {
 }
 
 export function startDiscussionPhase(state: GameState): GameState {
-  return addSystemChat(
+  const dungeon = isFearHungerQuestActive(state) ? createDungeonFloor(state) : null;
+  const base = addSystemChat(
     {
       ...state,
       phase: 'discussion',
+      dungeon,
       phaseEndsAt:
         state.settings.discussionSeconds > 0
           ? Date.now() + state.settings.discussionSeconds * 1000
@@ -971,6 +1170,9 @@ export function startDiscussionPhase(state: GameState): GameState {
     },
     'Все игроки вскрыли карты! Начинается общее обсуждение.'
   );
+  return dungeon
+    ? addSystemChat(base, `🕯️ ${dungeon.floorTitle}: впереди «${dungeon.enemyTitle}»!`)
+    : base;
 }
 
 export function startVotingPhase(state: GameState): GameState {
@@ -995,7 +1197,7 @@ export function startVotingPhase(state: GameState): GameState {
     );
   }
 
-  return addSystemChat(
+  const next = addSystemChat(
     {
       ...state,
       phase: 'voting',
@@ -1008,6 +1210,7 @@ export function startVotingPhase(state: GameState): GameState {
     },
     `Голосование! В этом раунде может быть изгнано до ${kicksNeeded} чел. (или раунд будет скипнут).`
   );
+  return maybeAddBotChat(next, 'voting');
 }
 
 export const SKIP_VOTE_ID = '__skip__';
@@ -1162,24 +1365,28 @@ export function resolveVotes(state: GameState): GameState {
     const tiedNames = atCutoff
       .map((id) => state.players.find((p) => p.id === id)?.name ?? '')
       .join(', ');
-    return addSystemChat(
-      {
-        ...state,
-        phase: 'round_result',
-        players: resetPlayers,
-        votes: {},
-        tiedCandidates: [],
-        phaseEndsAt: null,
-        lastRoundResult: {
-          round: state.round,
-          exiledIds: [],
-          exiledNames: [],
-          wasTie: true,
-          reason: `Голоса разделились поровну (${tiedNames}) — раунд скипнут, никто не изгнан.`,
-          voteDetails,
+    return maybeAddBotChat(
+      addSystemChat(
+        {
+          ...state,
+          phase: 'round_result',
+          players: resetPlayers,
+          votes: {},
+          tiedCandidates: [],
+          phaseEndsAt: null,
+          lastRoundResult: {
+            round: state.round,
+            exiledIds: [],
+            exiledNames: [],
+            wasTie: true,
+            reason: `Голоса разделились поровну (${tiedNames}) — раунд скипнут, никто не изгнан.`,
+            voteDetails,
+          },
         },
-      },
-      `Ничья на голосовании (${tiedNames}) — раунд скипнут, все остаются в бункере.`
+        `Ничья на голосовании (${tiedNames}) — раунд скипнут, все остаются в бункере.`
+      ),
+      'round_result',
+      { wasTie: true }
     );
   }
 
@@ -1220,24 +1427,28 @@ export function resolveVotes(state: GameState): GameState {
   );
 
   const reasonSuffix = dragNotes.length > 0 ? ` ${dragNotes.join(' ')}` : '';
-  return addSystemChat(
-    {
-      ...state,
-      phase: 'round_result',
-      players: updatedPlayers,
-      votes: {},
-      tiedCandidates: [],
-      phaseEndsAt: null,
-      lastRoundResult: {
-        round: state.round,
-        exiledIds,
-        exiledNames,
-        wasTie: false,
-        reason: `По итогам голосования бункер покидает: ${exiledNames.join(', ')}.${reasonSuffix}`,
-        voteDetails,
+  return maybeAddBotChat(
+    addSystemChat(
+      {
+        ...state,
+        phase: 'round_result',
+        players: updatedPlayers,
+        votes: {},
+        tiedCandidates: [],
+        phaseEndsAt: null,
+        lastRoundResult: {
+          round: state.round,
+          exiledIds,
+          exiledNames,
+          wasTie: false,
+          reason: `По итогам голосования бункер покидает: ${exiledNames.join(', ')}.${reasonSuffix}`,
+          voteDetails,
+        },
       },
-    },
-    `Изгнаны из бункера: ${exiledNames.join(', ')}.${reasonSuffix}`
+      `Изгнаны из бункера: ${exiledNames.join(', ')}.${reasonSuffix}`
+    ),
+    'round_result',
+    { wasTie: false, exiledIds }
   );
 }
 
@@ -1251,39 +1462,44 @@ export function proceedAfterRoundResult(state: GameState, advanceFromRoundResult
   const maxSafeRounds = Math.max(state.totalRounds + 8, state.players.length * 2 + 4);
 
   if (aliveCount <= capacity || state.round >= maxSafeRounds) {
-    const survivors = state.players
+    const revealedState = advanceBloodCommunion(state, true);
+    const survivors = revealedState.players
       .filter((p) => p.alive)
       .map((p) => p.name)
       .join(', ');
-    return addSystemChat(
-      {
-        ...state,
-        phase: 'game_over',
-        phaseEndsAt: null,
-      },
-      `Игра окончена! Двери бункера закрываются. Внутри остались: ${survivors}.`
+    return maybeAddBotChat(
+      addSystemChat(
+        {
+          ...revealedState,
+          phase: 'game_over',
+          phaseEndsAt: null,
+        },
+        `Игра окончена! Двери бункера закрываются. Внутри остались: ${survivors}.`
+      ),
+      'game_over'
     );
   }
 
-  const nextRound = state.round + 1;
-  let updatedBunker: BunkerInfo | null = state.bunker
+  const nextState = advanceBloodCommunion(state, false);
+  const nextRound = nextState.round + 1;
+  let updatedBunker: BunkerInfo | null = nextState.bunker
     ? {
-        ...state.bunker,
-        cards: state.bunker.cards.map((c, idx) =>
+        ...nextState.bunker,
+        cards: nextState.bunker.cards.map((c, idx) =>
           idx < nextRound ? { ...c, revealed: true } : c
         ),
       }
     : null;
-  if (state.bunker && updatedBunker) {
-    for (let idx = 0; idx < state.bunker.cards.length; idx++) {
-      if (idx < nextRound && !state.bunker.cards[idx].revealed) {
-        updatedBunker = applyBunkerCardEffect(updatedBunker, state.bunker.cards[idx]);
+  if (nextState.bunker && updatedBunker) {
+    for (let idx = 0; idx < nextState.bunker.cards.length; idx++) {
+      if (idx < nextRound && !nextState.bunker.cards[idx].revealed) {
+        updatedBunker = applyBunkerCardEffect(updatedBunker, nextState.bunker.cards[idx]);
       }
     }
   }
 
   return startRevealPhase({
-    ...state,
+    ...nextState,
     round: nextRound,
     bunker: updatedBunker,
     lastRoundResult: null,
@@ -1356,7 +1572,7 @@ export function useSpecialCard(
         const pickedDisease = shuffle(diseases)[0] ?? 'Острая инфекция';
         nextHealth = `${pickedDisease} [Лёгкая стадия]`;
       } else {
-        nextHealth = applyHarmToHealth(target.traits.health.value);
+        nextHealth = safeHarmHealth(target);
       }
       updatedPlayers = updatedPlayers.map((p) =>
         p.id === target.id
@@ -1758,7 +1974,7 @@ export function useSpecialCard(
         );
         logText = `${player.name} крутанул барабан «Русской рулетки» — ЩЕЛЧОК! Получена неприкосновенность на раунд!`;
       } else {
-        const nextHealth = applyHarmToHealth(player.traits.health.value);
+        const nextHealth = safeHarmHealth(player);
         updatedPlayers = updatedPlayers.map((p) =>
           p.id === playerId
             ? {
@@ -1821,7 +2037,7 @@ export function useSpecialCard(
     }
 
     case 'dark_deal': {
-      const nextHealth = applyHarmToHealth(player.traits.health.value);
+      const nextHealth = safeHarmHealth(player);
       updatedPlayers = updatedPlayers.map((p) =>
         p.id === playerId
           ? {
@@ -2237,17 +2453,18 @@ export function useSpecialCard(
     }
   }
 
-  return {
-    state: addSystemChat(
-      {
-        ...state,
-        players: updatedPlayers,
-        bunker: updatedBunker,
-        kicksPerRound: updatedKicks,
-      },
-      logText
-    ),
-  };
+  let next = addSystemChat(
+    {
+      ...state,
+      players: updatedPlayers,
+      bunker: updatedBunker,
+      kicksPerRound: updatedKicks,
+    },
+    logText
+  );
+  next = checkLightKiraExposure(next, playerId);
+  next = maybeAddBotChat(next, 'ability', { actorId: playerId });
+  return { state: next };
 }
 
 const POKEMON_EVOLUTIONS: Array<{ match: string; evolved: string }> = [
@@ -2494,7 +2711,7 @@ function executeAbilityEffect(
         (p) => p.id === targetPlayerId && p.id !== playerId && p.alive
       );
       if (!target) return { state, error: 'Выберите другого живого игрока.' };
-      const nextHealth = applyHarmToHealth(target.traits.health.value);
+      const nextHealth = safeHarmHealth(target);
       updatedPlayers = updatedPlayers.map((p) =>
         p.id === target.id
           ? {
@@ -2521,7 +2738,7 @@ function executeAbilityEffect(
         const pickedDisease = shuffle(diseases)[0] ?? 'Острая инфекция';
         nextHealth = `${pickedDisease} [Лёгкая стадия]`;
       } else {
-        nextHealth = applyHarmToHealth(target.traits.health.value);
+        nextHealth = safeHarmHealth(target);
       }
       updatedPlayers = updatedPlayers.map((p) =>
         p.id === target.id
@@ -2664,7 +2881,7 @@ function executeAbilityEffect(
         }
       } else {
         const actor = updatedPlayers.find((p) => p.id === playerId) ?? player;
-        const nextHealth = applyHarmToHealth(actor.traits.health.value);
+        const nextHealth = safeHarmHealth(actor);
         updatedPlayers = updatedPlayers.map((p) =>
           p.id === playerId
             ? {
@@ -2857,7 +3074,7 @@ function executeAbilityEffect(
           ? `${player.name} («${trait.value}») бросил монетку — ОРЁЛ! Неприкосновенность в раунде и лечение${actor.traits.health.revealed ? ` -> ${healed}` : ''}!`
           : `${player.name} («${trait.value}») бросил монетку — ОРЁЛ! Неприкосновенность на этот раунд!`;
       } else {
-        const nextHealth = applyHarmToHealth(actor.traits.health.value);
+        const nextHealth = safeHarmHealth(actor);
         updatedPlayers = updatedPlayers.map((p) =>
           p.id === playerId
             ? {
@@ -2881,14 +3098,71 @@ function executeAbilityEffect(
       logText = `${player.name} («${trait.value}») активировал эволюцию: ${evo.summary}`;
       break;
     }
+
+    case 'death_note': {
+      if (
+        player.name === 'Бот Лайт' ||
+        player.name === 'Бот Кира ★' ||
+        player.kiraTransformed
+      ) {
+        return { state, error: 'Лайт/Кира не использует Тетрадь смерти напрямую.' };
+      }
+      const target = updatedPlayers.find(
+        (p) => p.id === targetPlayerId && p.id !== playerId && p.alive
+      );
+      if (!target) return { state, error: 'Выберите живого игрока.' };
+      updatedPlayers = updatedPlayers.map((p) =>
+        p.id === target.id
+          ? { ...p, alive: false, hasImmunity: false, voteWeight: 1, dragTargetId: undefined }
+          : p
+      );
+      logText = `📓 ${player.name} открывает «Тетрадь смерти» и записывает имя ${target.name} — у цели останавливается сердце!`;
+      break;
+    }
+
+    case 'portal_escape': {
+      updatedPlayers = updatedPlayers.map((p) =>
+        p.id === playerId
+          ? {
+              ...p,
+              alive: false,
+              escapedVictory: true,
+              hasImmunity: false,
+              voteWeight: 1,
+              dragTargetId: undefined,
+            }
+          : p
+      );
+      logText = `🌀 ${player.name} открывает портал и сбегает в другую реальность (авто-победа ★)! Игра для остальных продолжается.`;
+      break;
+    }
+
+    case 'blood_communion': {
+      updatedPlayers = updatedPlayers.map((p) =>
+        p.id === playerId
+          ? {
+              ...p,
+              bloodCommunionStage: 0,
+              isAmorphousMonster: false,
+              traits: {
+                ...p.traits,
+                health: { ...p.traits.health, value: 'Полностью здоров' },
+              },
+            }
+          : p
+      );
+      logText = `${player.name} восстановил здоровье: Полностью здоров!`;
+      break;
+    }
   }
 
-  return {
-    state: addSystemChat(
-      { ...state, players: updatedPlayers, bunker: updatedBunker },
-      logText
-    ),
-  };
+  let next = addSystemChat(
+    { ...state, players: updatedPlayers, bunker: updatedBunker },
+    logText
+  );
+  next = checkLightKiraExposure(next, playerId);
+  next = maybeAddBotChat(next, 'ability', { actorId: playerId });
+  return { state: next };
 }
 
 export function hostRerollPlayerTrait(
@@ -3028,6 +3302,84 @@ export function hostUpdateBonusTrait(
   );
 }
 
+export function transferBonusTrait(
+  state: GameState,
+  playerId: string,
+  bonusId: string,
+  targetPlayerId: string
+): { state: GameState; error?: string } {
+  if (state.phase === 'lobby' || state.phase === 'game_over') {
+    return { state, error: 'Передавать предметы можно только во время игры.' };
+  }
+  const actor = state.players.find((p) => p.id === playerId && p.alive);
+  if (!actor) return { state, error: 'Только живой игрок может передавать предметы.' };
+
+  const target = state.players.find((p) => p.id === targetPlayerId && p.id !== playerId && p.alive);
+  if (!target) return { state, error: 'Выберите другого живого игрока.' };
+
+  const bonus = actor.bonusTraits.find((b) => b.id === bonusId);
+  if (!bonus) return { state, error: 'Предмет не найден.' };
+
+  let combinedMsg: string | null = null;
+  const updatedPlayers = state.players.map((p) => {
+    if (p.id === playerId) {
+      return {
+        ...p,
+        bonusTraits: p.bonusTraits.filter((b) => b.id !== bonusId),
+      };
+    }
+    if (p.id === targetPlayerId) {
+      const nextTarget: Player = {
+        ...p,
+        bonusTraits: [...p.bonusTraits, { ...bonus }],
+      };
+      const merged = combineMedallionIfReady(nextTarget);
+      if (merged.combined) {
+        combinedMsg = `🏅 ${target.name} собрал обе половинки медальона Древнего бога! Его здоровье теперь абсолютно и неуязвимо!`;
+      }
+      return merged.player;
+    }
+    return p;
+  });
+
+  let next = addSystemChat(
+    { ...state, players: updatedPlayers },
+    `🤝 ${actor.name} передал предмет «${bonus.value}» игроку ${target.name}.`
+  );
+  if (combinedMsg) {
+    next = addSystemChat(next, combinedMsg);
+  }
+  return { state: next };
+}
+
+const DUNGEON_HELPERS: DungeonEngineHelpers = {
+  safeHarmHealth,
+  combineMedallionIfReady,
+  addSystemChat,
+};
+
+export function chooseDungeonCombat(
+  state: GameState,
+  playerId: string,
+  choice: DungeonCombatChoice
+): { state: GameState; error?: string } {
+  return submitDungeonCombatChoice(state, playerId, choice, DUNGEON_HELPERS);
+}
+
+export function forceResolveDungeonCombat(
+  state: GameState
+): { state: GameState; error?: string } {
+  return resolveDungeonCombat(state, DUNGEON_HELPERS);
+}
+
+export function distributeDungeonLoot(
+  state: GameState,
+  actorId: string,
+  assignments: Record<string, string>
+): { state: GameState; error?: string } {
+  return submitDungeonDistribution(state, actorId, assignments, DUNGEON_HELPERS);
+}
+
 export function addChatMessage(
   state: GameState,
   senderId: string,
@@ -3065,7 +3417,13 @@ export function getPlayerView(state: GameState, viewerId: string): PlayerView {
         continue;
       }
       if (p.traits[cat].revealed || state.phase === 'game_over') {
-        revealedTraits[cat] = p.traits[cat].value;
+        const maskBloodHealth =
+          cat === 'health' &&
+          p.id !== viewerId &&
+          state.phase !== 'game_over' &&
+          p.bloodCommunionStage !== undefined &&
+          p.bloodCommunionStage < 3;
+        revealedTraits[cat] = maskBloodHealth ? 'Полностью здоров' : p.traits[cat].value;
         revealedCount++;
       }
     }
@@ -3080,6 +3438,9 @@ export function getPlayerView(state: GameState, viewerId: string): PlayerView {
       isEasterEgg: p.isEasterEgg,
       connected: p.connected,
       alive: p.alive,
+      escapedVictory: p.escapedVictory,
+      medallionImmunity: p.medallionImmunity,
+      isAmorphousMonster: p.isAmorphousMonster,
       revealedTraits,
       revealedBonusTraits,
       removedCategories,
@@ -3126,6 +3487,17 @@ export function getPlayerView(state: GameState, viewerId: string): PlayerView {
     tiedCandidates: state.tiedCandidates,
     lastRoundResult: state.lastRoundResult,
     chat: state.chat,
+    dungeon: state.dungeon
+      ? {
+          ...state.dungeon,
+          lootPool:
+            state.dungeon.step === 'loot' && state.dungeon.distributorId === viewerId
+              ? state.dungeon.lootPool
+              : [],
+          lootAssignments:
+            state.phase === 'game_over' ? state.dungeon.lootAssignments : {},
+        }
+      : null,
   };
 }
 
@@ -3297,6 +3669,15 @@ export function evaluateBunkerSurvival(
     statBonus = Math.round((avgStats - 55) * 0.25);
   }
 
+  for (const s of survivors) {
+    if (s.medallionImmunity) {
+      resolvedThreats.push(`Целый медальон Древнего бога у ${s.name} (абсолютный иммунитет)`);
+    }
+    if (s.isAmorphousMonster) {
+      unresolvedIssues.push(`Аморфный монстр в бункере (${s.name}) — пугает группу и не может размножаться`);
+    }
+  }
+
   const issuePenalty = survivors.length <= 2 ? 12 : 18;
   let score = 68 + Math.min(32, resolvedThreats.length * 8) + statBonus - unresolvedIssues.length * issuePenalty;
   score = Math.max(0, Math.min(100, score));
@@ -3335,6 +3716,10 @@ export function evaluateBunkerSurvival(
 }
 
 export function runBotTurn(state: GameState): { state: GameState; acted: boolean } {
+  if (state.phase === 'discussion' && state.dungeon && state.dungeon.step !== 'done') {
+    return runDungeonBotTurn(state, DUNGEON_HELPERS);
+  }
+
   if (state.phase === 'reveal') {
     const currentId = state.turnOrder[state.currentTurnIndex];
     const bot = state.players.find((p) => p.id === currentId && p.isBot && p.alive);
@@ -3345,8 +3730,14 @@ export function runBotTurn(state: GameState): { state: GameState; acted: boolean
     );
     let nextState = state;
     if (hiddenCats.length > 0) {
+      // Light hides pocket ('Тетрадь смерти') until all other traits are revealed
+      const nonPocket =
+        bot.name === 'Бот Лайт'
+          ? hiddenCats.filter((c) => c !== 'pocket')
+          : hiddenCats;
+      const candidateCats = nonPocket.length > 0 ? nonPocket : hiddenCats;
       // Reveal the highest-scoring hidden trait to present the strongest case
-      const bestCat = [...hiddenCats].sort(
+      const bestCat = [...candidateCats].sort(
         (a, b) =>
           scoreTraitCard(b, bot.traits[b].value).score -
           scoreTraitCard(a, bot.traits[a].value).score
@@ -3410,6 +3801,25 @@ export function runBotTurn(state: GameState): { state: GameState; acted: boolean
           ability.kind === 'craft_bonus' ||
           ability.kind === 'evolve_self'
         ) {
+          const res = useTraitAbility(nextState, updatedBot.id, cat, updatedBot.id);
+          if (!res.error) {
+            nextState = res.state;
+            usedAnyAbility = true;
+          }
+          break;
+        } else if (
+          ability.kind === 'portal_escape' &&
+          updatedBot.name === 'Бот Рик' &&
+          nextState.round >= 2 &&
+          nextState.players.filter((p) => p.alive).length > (nextState.bunker?.capacity ?? 1) + 1 &&
+          Math.random() < 0.35
+        ) {
+          nextState = postDirectBotMessage(
+            nextState,
+            updatedBot.id,
+            'Вабба-лабба-даб-даб! Удачи в этом обречённом измерении, лузеры!',
+            false
+          );
           const res = useTraitAbility(nextState, updatedBot.id, cat, updatedBot.id);
           if (!res.error) {
             nextState = res.state;
@@ -3481,16 +3891,21 @@ export function runBotTurn(state: GameState): { state: GameState; acted: boolean
 
     // Score candidates using revealed info + small per-bot deterministic jitter (no array-index bias)
     const botHash = bot.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+    const hasGrudge = Boolean(
+      bot.grudgeTargetId && validCandidates.some((c) => c.id === bot.grudgeTargetId)
+    );
     const scored = validCandidates
       .map((cand) => {
         const baseScore = scorePlayer(cand, true);
         const immunePenalty = cand.hasImmunity ? 100 : 0;
+        const grudgePenalty = bot.grudgeTargetId === cand.id ? -120 : 0;
         const candHash = cand.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+        const jokerNoise = bot.name === 'Бот Джокер' ? (((candHash + state.round * 7) % 9) - 4) : 0;
         const personalBias = ((botHash + candHash) % 5) - 2; // -2..+2 individual preference
         return {
           cand,
           rawScore: baseScore,
-          effectiveScore: baseScore + immunePenalty + personalBias,
+          effectiveScore: baseScore + immunePenalty + grudgePenalty + jokerNoise + personalBias,
         };
       })
       .sort((a, b) => a.effectiveScore - b.effectiveScore);
@@ -3515,8 +3930,9 @@ export function runBotTurn(state: GameState): { state: GameState; acted: boolean
 
     const weakestRaw = Math.min(...validCandidates.map((c) => scorePlayer(c, true)));
     // Once >= 50% of active traits are revealed or from round 3+, bots stop skipping and vote out the weakest
-    const skipChance =
-      state.round >= 3 || revealedRatio >= 0.5
+    const skipChance = hasGrudge
+      ? 0
+      : state.round >= 3 || revealedRatio >= 0.5
         ? weakestRaw >= 4
           ? 0.05
           : 0
@@ -3528,6 +3944,12 @@ export function runBotTurn(state: GameState): { state: GameState; acted: boolean
     if (Math.random() < skipChance) {
       const skipRes = castVote(state, bot.id, SKIP_VOTE_ID);
       return { state: skipRes.state, acted: !skipRes.error };
+    }
+
+    // Kira / grudge bots lock onto their grudge target directly
+    if (hasGrudge && scored[0] && scored[0].cand.id === bot.grudgeTargetId) {
+      const grudgeRes = castVote(state, bot.id, scored[0].cand.id);
+      return { state: grudgeRes.state, acted: !grudgeRes.error };
     }
 
     // Weighted random among the bottom 2-3 weakest candidates

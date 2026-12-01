@@ -69,7 +69,10 @@ export type TraitAbilityKind =
   | 'mutate_health'
   | 'coin_flip'
   | 'evolve_self'
-  | 'gamble_steal';
+  | 'gamble_steal'
+  | 'death_note'
+  | 'portal_escape'
+  | 'blood_communion';
 
 export interface TraitAbilityInfo {
   kind: TraitAbilityKind;
@@ -156,6 +159,12 @@ export interface Player {
   hasImmunity: boolean;
   voteWeight: number;
   dragTargetId?: string;
+  escapedVictory?: boolean;
+  grudgeTargetId?: string;
+  kiraTransformed?: boolean;
+  medallionImmunity?: boolean;
+  bloodCommunionStage?: number;
+  isAmorphousMonster?: boolean;
 }
 
 export interface PublicPlayer {
@@ -166,6 +175,9 @@ export interface PublicPlayer {
   isEasterEgg?: boolean;
   connected: boolean;
   alive: boolean;
+  escapedVictory?: boolean;
+  medallionImmunity?: boolean;
+  isAmorphousMonster?: boolean;
   revealedTraits: Partial<Record<TraitCategory, string>>;
   revealedBonusTraits: Array<{ id: string; label: string; value: string }>;
   removedCategories: TraitCategory[];
@@ -310,6 +322,7 @@ export interface GameSettings {
   turnSeconds: number;
   discussionSeconds: number;
   votingSeconds: number;
+  easterEggBotChance?: number;
 }
 
 export interface ChatMessage {
@@ -349,6 +362,31 @@ export interface SurvivalEvaluation {
   summary: string;
 }
 
+export type DungeonStep = 'combat' | 'loot' | 'done';
+
+export type DungeonCombatChoice = 'vanguard' | 'trick' | 'coin';
+
+export interface DungeonLootItem {
+  id: string;
+  label: string;
+  value: string;
+  isCursed?: boolean;
+}
+
+export interface DungeonState {
+  floor: number;
+  floorTitle: string;
+  enemyTitle: string;
+  enemyDescription: string;
+  step: DungeonStep;
+  combatChoices: Record<string, DungeonCombatChoice>;
+  combatSummary: string[];
+  distributorId: string | null;
+  lootPool: DungeonLootItem[];
+  lootAssignments: Record<string, string>;
+  resolvedLootNotes: string[];
+}
+
 export interface GameState {
   roomCode: string;
   phase: GamePhase;
@@ -366,6 +404,11 @@ export interface GameState {
   tiedCandidates: string[];
   lastRoundResult: RoundResult | null;
   chat: ChatMessage[];
+  dungeon?: DungeonState | null;
+  botChatMeta?: {
+    round: number;
+    countThisRound: number;
+  };
 }
 
 export interface PlayerView {
@@ -386,6 +429,11 @@ export interface PlayerView {
   tiedCandidates: string[];
   lastRoundResult: RoundResult | null;
   chat: ChatMessage[];
+  dungeon?: DungeonState | null;
+  botChatMeta?: {
+    round: number;
+    countThisRound: number;
+  };
 }
 
 // P2P Protocol Messages
@@ -411,6 +459,14 @@ export type ClientAction =
       targetPlayerId?: string;
       targetCategory?: TraitCategory;
     }
+  | {
+      type: 'TRANSFER_BONUS_TRAIT';
+      bonusId: string;
+      targetPlayerId: string;
+    }
+  | { type: 'DUNGEON_COMBAT_CHOICE'; choice: DungeonCombatChoice }
+  | { type: 'DUNGEON_RESOLVE_COMBAT' }
+  | { type: 'DUNGEON_DISTRIBUTE_LOOT'; assignments: Record<string, string> }
   | { type: 'CAST_VOTE'; targetPlayerId: string }
   | { type: 'CHAT'; text: string }
   | { type: 'COMBO_PLACE_CARD'; cardId: string; slotIndex: number }

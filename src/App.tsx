@@ -23,7 +23,10 @@ import {
   addChatMessage,
   addOrReconnectPlayer,
   castVote,
+  chooseDungeonCombat,
   createInitialState,
+  distributeDungeonLoot,
+  forceResolveDungeonCombat,
   disconnectPlayer,
   getPlayerView,
   hostRerollBonusTrait,
@@ -40,6 +43,7 @@ import {
   startGame,
   startRevealPhase,
   startVotingPhase,
+  transferBonusTrait,
   useBonusTraitAbility,
   useSpecialCard,
   useTraitAbility,
@@ -221,6 +225,46 @@ export function App() {
           syncAllViews(res.state);
           break;
         }
+        case 'TRANSFER_BONUS_TRAIT': {
+          const res = transferBonusTrait(current, senderId, action.bonusId, action.targetPlayerId);
+          if (res.error) {
+            if (senderId === playerId) setErrorText(res.error);
+            else hostPeerRef.current?.sendToPlayer(senderId, { type: 'ERROR', message: res.error });
+            return;
+          }
+          syncAllViews(res.state);
+          break;
+        }
+        case 'DUNGEON_COMBAT_CHOICE': {
+          const res = chooseDungeonCombat(current, senderId, action.choice);
+          if (res.error) {
+            if (senderId === playerId) setErrorText(res.error);
+            else hostPeerRef.current?.sendToPlayer(senderId, { type: 'ERROR', message: res.error });
+            return;
+          }
+          syncAllViews(res.state);
+          break;
+        }
+        case 'DUNGEON_RESOLVE_COMBAT': {
+          if (senderId !== playerId) return;
+          const res = forceResolveDungeonCombat(current);
+          if (res.error) {
+            setErrorText(res.error);
+            return;
+          }
+          syncAllViews(res.state);
+          break;
+        }
+        case 'DUNGEON_DISTRIBUTE_LOOT': {
+          const res = distributeDungeonLoot(current, senderId, action.assignments);
+          if (res.error) {
+            if (senderId === playerId) setErrorText(res.error);
+            else hostPeerRef.current?.sendToPlayer(senderId, { type: 'ERROR', message: res.error });
+            return;
+          }
+          syncAllViews(res.state);
+          break;
+        }
         case 'CAST_VOTE': {
           const res = castVote(current, senderId, action.targetPlayerId);
           if (res.error) {
@@ -344,12 +388,20 @@ export function App() {
 
   useEffect(() => {
     if (!isHost || !hostStateRef.current) return;
-    if (view?.phase !== 'reveal' && view?.phase !== 'voting') return;
+    if (view?.phase !== 'reveal' && view?.phase !== 'voting' && view?.phase !== 'discussion') return;
     const cur = hostStateRef.current;
     const hasPendingBot =
       cur.phase === 'reveal'
         ? Boolean(cur.players.find((p) => p.id === cur.turnOrder[cur.currentTurnIndex] && p.isBot && p.alive))
-        : Boolean(cur.players.find((p) => p.isBot && p.alive && p.voteWeight > 0 && cur.votes[p.id] === undefined));
+        : cur.phase === 'discussion'
+          ? Boolean(
+              cur.dungeon &&
+                ((cur.dungeon.step === 'combat' &&
+                  cur.players.some((p) => p.isBot && p.alive && !cur.dungeon!.combatChoices[p.id])) ||
+                  (cur.dungeon.step === 'loot' &&
+                    cur.players.some((p) => p.isBot && p.alive && p.id === cur.dungeon!.distributorId)))
+            )
+          : Boolean(cur.players.find((p) => p.isBot && p.alive && p.voteWeight > 0 && cur.votes[p.id] === undefined));
     if (!hasPendingBot) return;
 
     const timer = setTimeout(() => {
@@ -360,7 +412,7 @@ export function App() {
       }
     }, 700);
     return () => clearTimeout(timer);
-  }, [isHost, view?.phase, view?.currentTurnPlayerId, view?.votedPlayerIds.length, syncAllViews]);
+  }, [isHost, view?.phase, view?.currentTurnPlayerId, view?.votedPlayerIds.length, view?.dungeon, syncAllViews]);
 
   useEffect(() => {
     if (!isHost || !comboStateRef.current || !comboState) return;
@@ -626,6 +678,16 @@ export function App() {
       }
       onUseBonusAbility={(bonusId, targetPlayerId, targetCategory) =>
         dispatchAction({ type: 'USE_BONUS_ABILITY', bonusId, targetPlayerId, targetCategory })
+      }
+      onTransferBonusTrait={(bonusId, targetPlayerId) =>
+        dispatchAction({ type: 'TRANSFER_BONUS_TRAIT', bonusId, targetPlayerId })
+      }
+      onDungeonCombatChoice={(choice) =>
+        dispatchAction({ type: 'DUNGEON_COMBAT_CHOICE', choice })
+      }
+      onDungeonResolveCombat={() => dispatchAction({ type: 'DUNGEON_RESOLVE_COMBAT' })}
+      onDungeonDistributeLoot={(assignments) =>
+        dispatchAction({ type: 'DUNGEON_DISTRIBUTE_LOOT', assignments })
       }
       onCastVote={(targetPlayerId) =>
         dispatchAction({ type: 'CAST_VOTE', targetPlayerId })
