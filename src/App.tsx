@@ -3,19 +3,13 @@ import { ComboGameScreen } from './components/ComboGameScreen';
 import { HomeScreen } from './components/HomeScreen';
 import { LobbyScreen } from './components/LobbyScreen';
 import { GameScreen } from './components/GameScreen';
-import { SpyGameScreen } from './components/SpyGameScreen';
+import { SpyGameScreen } from './components/spy/SpyGameScreen';
+import { getSpyPlayerView, runSpyBotTurn, startSpyGame } from './game/spy/spyEngine';
 import {
-  addSpyPlayer,
-  castSpyVote,
-  createSpyInitialState,
-  getSpyPlayerView,
-  runSpyBotTurn,
-  startSpyGame,
-  startSpyVoting,
-  submitSpyClue,
-  submitSpyGuess,
-  toggleSpyReadyToVote,
-} from './game/spy/spyEngine';
+  createAndStartSpyFromLobby,
+  handleSpyHostAction,
+  hasSpyPendingBot,
+} from './game/spy/spySession';
 import type { SpyGameState, SpyPlayerView } from './game/spy/spyTypes';
 import {
   addComboPlayer,
@@ -489,58 +483,15 @@ export function App() {
           syncAllComboViews(res.state);
           break;
         }
-        case 'SPY_CLUE': {
-          const curSpy = spyStateRef.current;
-          if (!curSpy) return;
-          const res = submitSpyClue(curSpy, senderId, action.text);
-          if (res.error) {
-            if (senderId === playerId) setErrorText(res.error);
-            else hostPeerRef.current?.sendToPlayer(senderId, { type: 'ERROR', message: res.error });
-            return;
-          }
-          syncAllSpyViews(res.state);
-          break;
-        }
-        case 'SPY_READY_VOTE': {
-          const curSpy = spyStateRef.current;
-          if (!curSpy) return;
-          const res = toggleSpyReadyToVote(curSpy, senderId);
-          if (res.error) {
-            if (senderId === playerId) setErrorText(res.error);
-            else hostPeerRef.current?.sendToPlayer(senderId, { type: 'ERROR', message: res.error });
-            return;
-          }
-          syncAllSpyViews(res.state);
-          break;
-        }
-        case 'SPY_START_VOTING': {
-          const curSpy = spyStateRef.current;
-          if (!curSpy) return;
-          const res = startSpyVoting(curSpy, senderId);
-          if (res.error) {
-            if (senderId === playerId) setErrorText(res.error);
-            else hostPeerRef.current?.sendToPlayer(senderId, { type: 'ERROR', message: res.error });
-            return;
-          }
-          syncAllSpyViews(res.state);
-          break;
-        }
-        case 'SPY_VOTE': {
-          const curSpy = spyStateRef.current;
-          if (!curSpy) return;
-          const res = castSpyVote(curSpy, senderId, action.targetPlayerId);
-          if (res.error) {
-            if (senderId === playerId) setErrorText(res.error);
-            else hostPeerRef.current?.sendToPlayer(senderId, { type: 'ERROR', message: res.error });
-            return;
-          }
-          syncAllSpyViews(res.state);
-          break;
-        }
+        case 'SPY_CLUE':
+        case 'SPY_READY_VOTE':
+        case 'SPY_START_VOTING':
+        case 'SPY_VOTE':
         case 'SPY_GUESS': {
           const curSpy = spyStateRef.current;
           if (!curSpy) return;
-          const res = submitSpyGuess(curSpy, senderId, action.guess, Boolean(action.isEarly));
+          const res = handleSpyHostAction(curSpy, senderId, action);
+          if (!res.handled) return;
           if (res.error) {
             if (senderId === playerId) setErrorText(res.error);
             else hostPeerRef.current?.sendToPlayer(senderId, { type: 'ERROR', message: res.error });
@@ -641,14 +592,7 @@ export function App() {
   useEffect(() => {
     if (!isHost || !spyStateRef.current || !spyView) return;
     if (spyView.phase !== 'clues' && spyView.phase !== 'voting' && spyView.phase !== 'spy_guess') return;
-    const curSpy = spyStateRef.current;
-    const hasPendingBot =
-      curSpy.phase === 'clues'
-        ? Boolean(curSpy.players.find((p) => p.id === curSpy.turnOrder[curSpy.currentTurnIndex] && p.isBot && p.alive))
-        : curSpy.phase === 'voting'
-          ? curSpy.players.some((p) => p.isBot && p.alive && curSpy.votes[p.id] === undefined)
-          : Boolean(curSpy.caughtSpyId && curSpy.players.find((p) => p.id === curSpy.caughtSpyId && p.isBot));
-    if (!hasPendingBot) return;
+    if (!hasSpyPendingBot(spyStateRef.current)) return;
 
     const timer = setTimeout(() => {
       if (!spyStateRef.current) return;
@@ -1047,16 +991,7 @@ export function App() {
           const cur = hostStateRef.current;
           if (!cur) return;
           if ((cur.settings.gameMode ?? 'classic') === 'spy') {
-            let nextSpy = createSpyInitialState(
-              cur.roomCode,
-              cur.players[0]?.id ?? playerId,
-              cur.players[0]?.name ?? 'Хост',
-              cur.settings.spySettings
-            );
-            for (const p of cur.players.slice(1)) {
-              nextSpy = addSpyPlayer(nextSpy, p.id, p.name, Boolean(p.isBot)).state;
-            }
-            const started = startSpyGame(nextSpy);
+            const started = createAndStartSpyFromLobby(cur, playerId);
             if (started.error) setErrorText(started.error);
             else syncAllSpyViews(started.state);
             return;

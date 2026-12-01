@@ -11,8 +11,8 @@ import {
   Sparkles,
   Vote,
 } from 'lucide-react';
-import type { SpyPlayerView } from '../game/spy/spyTypes';
-import { getSpyVariantInfo } from '../game/spy/spyWords';
+import type { SpyPlayerView } from '../../game/spy/spyTypes';
+import { getSpyVariantInfo } from '../../game/spy/spyWords';
 
 interface SpyGameScreenProps {
   view: SpyPlayerView;
