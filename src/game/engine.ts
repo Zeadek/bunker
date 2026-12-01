@@ -12,7 +12,9 @@ import {
   createDungeonFloor,
   isFearHungerQuestActive,
   resolveDungeonCombat,
+  resolveDungeonDistributor,
   runDungeonBotTurn,
+  submitDistributorVote,
   submitDungeonCombatChoice,
   submitDungeonDistribution,
 } from './dungeonQuest';
@@ -500,7 +502,8 @@ export function addBotPlayer(
   const packMatchingEggs = allAvailableEggs.filter(
     (e) => !e.packs || e.packs.some((p) => state.settings.packs.includes(p))
   );
-  const availableEggs = packMatchingEggs.length > 0 ? packMatchingEggs : allAvailableEggs;
+  const neutralEggs = allAvailableEggs.filter((e) => !e.packs);
+  const availableEggs = packMatchingEggs.length > 0 ? packMatchingEggs : neutralEggs;
 
   if (shouldSpawnEgg && availableEggs.length > 0) {
     const egg = availableEggs[Math.floor(Math.random() * availableEggs.length)];
@@ -1145,6 +1148,8 @@ export function startRevealPhase(state: GameState): GameState {
       ...state,
       phase: 'reveal',
       dungeon: null,
+      witchHuntActive: false,
+      noSkipVoting: false,
       players: resetPlayers,
       currentTurnIndex: Math.max(0, firstIndex),
       phaseEndsAt:
@@ -1246,6 +1251,8 @@ export function castVote(
     ) {
       return { state, error: 'При переголосовании выберите одного из спорных кандидатов.' };
     }
+  } else if (state.noSkipVoting) {
+    return { state, error: 'При повторном голосовании нельзя пропустить раунд!' };
   }
 
   const nextVotes = { ...state.votes, [voterId]: targetPlayerId };
@@ -1312,6 +1319,17 @@ export function resolveVotes(state: GameState): GameState {
   }));
 
   if (skipVotes > 0 && skipVotes >= topCandidateScore) {
+    if (state.witchHuntActive && !state.noSkipVoting) {
+      return addSystemChat(
+        {
+          ...state,
+          votes: {},
+          tiedCandidates: [],
+          noSkipVoting: true,
+        },
+        '🔥 Охота на ведьм не даёт уйти от ответа! Запускается повторное голосование БЕЗ возможности скипа!'
+      );
+    }
     return addSystemChat(
       {
         ...state,
@@ -1539,6 +1557,8 @@ export function useSpecialCard(
   );
   let updatedBunker = state.bunker;
   let updatedKicks = state.kicksPerRound;
+  let updatedWitchHunt = state.witchHuntActive;
+  let isAnonymousLog = false;
   let logText = `${player.name} применил спецкарту «${card.title}».`;
   const pool = mergeStatePool(state);
 
@@ -1778,7 +1798,9 @@ export function useSpecialCard(
       updatedKicks = [...state.kicksPerRound];
       while (updatedKicks.length <= roundIdx) updatedKicks.push(0);
       updatedKicks[roundIdx] = Math.max(1, updatedKicks[roundIdx] + 1);
-      logText = `${player.name} активировал «${card.title}» — в этом раунде изгоняется на 1 игрока больше (${updatedKicks[roundIdx]})!`;
+      updatedWitchHunt = true;
+      isAnonymousLog = true;
+      logText = `🔥 Кто-то тайно запустил «${card.title}» — в этом раунде изгоняется на 1 игрока больше (${updatedKicks[roundIdx]}) и нельзя уйти от изгнания!`;
       break;
     }
 
@@ -2459,11 +2481,12 @@ export function useSpecialCard(
       players: updatedPlayers,
       bunker: updatedBunker,
       kicksPerRound: updatedKicks,
+      witchHuntActive: updatedWitchHunt,
     },
     logText
   );
   next = checkLightKiraExposure(next, playerId);
-  next = maybeAddBotChat(next, 'ability', { actorId: playerId });
+  next = maybeAddBotChat(next, 'ability', isAnonymousLog ? {} : { actorId: playerId });
   return { state: next };
 }
 
@@ -3154,6 +3177,19 @@ function executeAbilityEffect(
       logText = `${player.name} восстановил здоровье: Полностью здоров!`;
       break;
     }
+
+    case 'revive_dead': {
+      const deadList = updatedPlayers.filter((p) => !p.alive && !p.escapedVictory);
+      if (deadList.length === 0) {
+        return { state, error: 'Нет выбывших игроков для возвращения.' };
+      }
+      const revived = deadList[deadList.length - 1];
+      updatedPlayers = updatedPlayers.map((p) =>
+        p.id === revived.id ? { ...p, alive: true, hasImmunity: false, voteWeight: 1 } : p
+      );
+      logText = `⚰️ ${player.name} применил «Свиток некромантии» — ${revived.name} возвращается в бункер!`;
+      break;
+    }
   }
 
   let next = addSystemChat(
@@ -3372,6 +3408,20 @@ export function forceResolveDungeonCombat(
   return resolveDungeonCombat(state, DUNGEON_HELPERS);
 }
 
+export function voteDungeonDistributor(
+  state: GameState,
+  voterId: string,
+  targetPlayerId: string
+): { state: GameState; error?: string } {
+  return submitDistributorVote(state, voterId, targetPlayerId, DUNGEON_HELPERS);
+}
+
+export function forceResolveDungeonDistributor(
+  state: GameState
+): { state: GameState; error?: string } {
+  return resolveDungeonDistributor(state, DUNGEON_HELPERS);
+}
+
 export function distributeDungeonLoot(
   state: GameState,
   actorId: string,
@@ -3485,6 +3535,8 @@ export function getPlayerView(state: GameState, viewerId: string): PlayerView {
     votedPlayerIds: Object.keys(state.votes),
     myVote: state.votes[viewerId] ?? null,
     tiedCandidates: state.tiedCandidates,
+    witchHuntActive: state.witchHuntActive,
+    noSkipVoting: state.noSkipVoting,
     lastRoundResult: state.lastRoundResult,
     chat: state.chat,
     dungeon: state.dungeon
@@ -3929,18 +3981,16 @@ export function runBotTurn(state: GameState): { state: GameState; acted: boolean
     const revealedRatio = totalActiveSlots > 0 ? revealedSlots / totalActiveSlots : 0;
 
     const weakestRaw = Math.min(...validCandidates.map((c) => scorePlayer(c, true)));
-    // Once >= 50% of active traits are revealed or from round 3+, bots stop skipping and vote out the weakest
-    const skipChance = hasGrudge
-      ? 0
-      : state.round >= 3 || revealedRatio >= 0.5
-        ? weakestRaw >= 4
-          ? 0.05
-          : 0
+    const skipChance =
+      hasGrudge || state.witchHuntActive || state.noSkipVoting || state.round >= 3 || revealedRatio >= 0.45
+        ? 0
         : state.round <= 1
-          ? 0.55
+          ? alivePlayers.length >= 8
+            ? 0.15
+            : 0.35
           : weakestRaw >= 2
-            ? 0.35
-            : 0.1;
+            ? 0.15
+            : 0;
     if (Math.random() < skipChance) {
       const skipRes = castVote(state, bot.id, SKIP_VOTE_ID);
       return { state: skipRes.state, acted: !skipRes.error };
@@ -3952,10 +4002,15 @@ export function runBotTurn(state: GameState): { state: GameState; acted: boolean
       return { state: grudgeRes.state, acted: !grudgeRes.error };
     }
 
-    // Weighted random among the bottom 2-3 weakest candidates
-    const pool = scored.slice(0, Math.min(3, scored.length));
+    // Concentrate votes late-game or in large lobbies to avoid endless ties
+    const poolSize = state.round >= 3 || alivePlayers.length <= 6 ? Math.min(2, scored.length) : Math.min(3, scored.length);
+    const pool = scored.slice(0, poolSize);
     const maxScore = pool[pool.length - 1].effectiveScore;
-    const weights = pool.map((item) => Math.max(1, maxScore - item.effectiveScore + 2));
+    const weights = pool.map((item, idx) =>
+      idx === 0 && (state.round >= 3 || alivePlayers.length <= 6)
+        ? Math.max(4, (maxScore - item.effectiveScore + 3) * 2)
+        : Math.max(1, maxScore - item.effectiveScore + 2)
+    );
     const totalWeight = weights.reduce((a, b) => a + b, 0);
     let roll = Math.random() * totalWeight;
     let chosen = pool[0].cand;

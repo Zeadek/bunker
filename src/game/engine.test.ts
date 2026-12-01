@@ -35,6 +35,7 @@ import {
   useBonusTraitAbility,
   useSpecialCard,
   useTraitAbility,
+  voteDungeonDistributor,
 } from './engine';
 import { scorePlayer, scoreTraitCard } from './scoring';
 
@@ -1267,22 +1268,110 @@ describe('Bunker game engine', () => {
     expect(c1.error).toBeUndefined();
     const c2 = chooseDungeonCombat(c1.state, 'p2', 'trick');
     expect(c2.error).toBeUndefined();
-    expect(c2.state.dungeon?.step).toBe('loot');
-    const distId = c2.state.dungeon?.distributorId!;
+    expect(c2.state.dungeon?.step).toBe('elect_distributor');
+
+    const dv1 = voteDungeonDistributor(c2.state, 'p1', 'p1');
+    expect(dv1.error).toBeUndefined();
+    const dv2 = voteDungeonDistributor(dv1.state, 'p2', 'p1');
+    expect(dv2.error).toBeUndefined();
+    expect(dv2.state.dungeon?.step).toBe('loot');
+
+    const distId = dv2.state.dungeon?.distributorId!;
     const otherId = distId === 'p1' ? 'p2' : 'p1';
 
     // Non-distributor cannot see lootPool in PlayerView
-    expect(getPlayerView(c2.state, otherId).dungeon?.lootPool.length).toBe(0);
-    const distLootPool = getPlayerView(c2.state, distId).dungeon?.lootPool ?? [];
-    expect(distLootPool.length).toBe(2);
+    expect(getPlayerView(dv2.state, otherId).dungeon?.lootPool.length).toBe(0);
+    const distLootPool = getPlayerView(dv2.state, distId).dungeon?.lootPool ?? [];
+    expect(distLootPool.length).toBeGreaterThanOrEqual(1);
+    expect(distLootPool.length).toBeLessThanOrEqual(2);
 
-    const distRes = distributeDungeonLoot(c2.state, distId, {
+    const distRes = distributeDungeonLoot(dv2.state, distId, {
       p1: distLootPool[0].id,
-      p2: distLootPool[1].id,
     });
     expect(distRes.error).toBeUndefined();
     expect(distRes.state.dungeon?.step).toBe('done');
     expect(distRes.state.players.find((p) => p.id === 'p1')?.bonusTraits.some((b) => b.id === distLootPool[0].id && !b.revealed)).toBe(true);
-    expect(distRes.state.players.find((p) => p.id === 'p2')?.bonusTraits.some((b) => b.id === distLootPool[1].id && !b.revealed)).toBe(true);
+  });
+
+  it('triggers anonymous banish_add_kick no-skip second vote and excludes alien pack bots in pure F&H', () => {
+    let state = createInitialState('WITCH1', 'p1', 'Хост');
+    state = {
+      ...state,
+      settings: { ...state.settings, packs: ['fear_hunger'], easterEggBotChance: 1 },
+    };
+    for (let i = 0; i < 11; i++) {
+      state = addBotPlayer(state).state;
+    }
+    expect(state.players.length).toBe(12);
+    // Бот Джесси (pokemon pack) must NOT spawn in pure fear_hunger
+    expect(state.players.some((p) => p.name === 'Бот Джесси')).toBe(false);
+
+    state = startGame(state).state;
+    state = {
+      ...state,
+      phase: 'voting',
+      round: 2,
+      kicksPerRound: [0, 1],
+      players: state.players.map((p) =>
+        p.id === 'p1'
+          ? { ...p, specialCards: [createSpecialCard('banish_add_kick', 'sc-witch')] }
+          : p
+      ),
+    };
+
+    const witchRes = useSpecialCard(state, 'p1', 'sc-witch');
+    expect(witchRes.error).toBeUndefined();
+    expect(witchRes.state.witchHuntActive).toBe(true);
+    // Anonymous log must not expose p1's name
+    expect(witchRes.state.chat[witchRes.state.chat.length - 1].text).toContain('Кто-то тайно запустил');
+
+    // If all alive players vote SKIP_VOTE_ID, it must trigger noSkipVoting instead of round_result
+    let voteState = witchRes.state;
+    for (const p of voteState.players.filter((pl) => pl.alive)) {
+      voteState = castVote(voteState, p.id, SKIP_VOTE_ID).state;
+    }
+    expect(voteState.phase).toBe('voting');
+    expect(voteState.noSkipVoting).toBe(true);
+    const skipAttempt = castVote(voteState, 'p1', SKIP_VOTE_ID);
+    expect(skipAttempt.error).toBeDefined();
+  });
+
+  it('simulates a full 12-player F&H bot game and finishes in reasonable rounds', () => {
+    let state = createInitialState('SIM12', 'b0', 'Хост-Бот');
+    state = {
+      ...state,
+      players: state.players.map((p) => ({ ...p, isBot: true })),
+      settings: { ...state.settings, packs: ['fear_hunger'], easterEggBotChance: 0.5 },
+    };
+    for (let i = 0; i < 11; i++) {
+      state = addBotPlayer(state).state;
+    }
+    state = startGame(state).state;
+
+    let guard = 0;
+    while (state.phase !== 'game_over' && guard < 400) {
+      guard++;
+      if (state.phase === 'briefing') {
+        state = startRevealPhase(state);
+      } else if (state.phase === 'reveal') {
+        const res = runBotTurn(state);
+        state = res.acted ? res.state : startDiscussionPhase(state);
+      } else if (state.phase === 'discussion') {
+        if (state.dungeon && state.dungeon.step !== 'done') {
+          const res = runBotTurn(state);
+          state = res.state;
+        } else {
+          state = startVotingPhase(state);
+        }
+      } else if (state.phase === 'voting') {
+        const res = runBotTurn(state);
+        state = res.state;
+      } else if (state.phase === 'round_result') {
+        state = proceedAfterRoundResult(state, true);
+      }
+    }
+
+    expect(state.phase).toBe('game_over');
+    expect(state.round).toBeLessThanOrEqual(13);
   });
 });

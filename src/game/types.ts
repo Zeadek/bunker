@@ -72,7 +72,8 @@ export type TraitAbilityKind =
   | 'gamble_steal'
   | 'death_note'
   | 'portal_escape'
-  | 'blood_communion';
+  | 'blood_communion'
+  | 'revive_dead';
 
 export interface TraitAbilityInfo {
   kind: TraitAbilityKind;
@@ -362,9 +363,9 @@ export interface SurvivalEvaluation {
   summary: string;
 }
 
-export type DungeonStep = 'combat' | 'loot' | 'done';
+export type DungeonStep = 'combat' | 'elect_distributor' | 'loot' | 'done';
 
-export type DungeonCombatChoice = 'vanguard' | 'trick' | 'coin';
+export type DungeonCombatChoice = 'vanguard' | 'trick' | 'coin' | 'marriage';
 
 export interface DungeonLootItem {
   id: string;
@@ -381,6 +382,7 @@ export interface DungeonState {
   step: DungeonStep;
   combatChoices: Record<string, DungeonCombatChoice>;
   combatSummary: string[];
+  distributorVotes: Record<string, string>;
   distributorId: string | null;
   lootPool: DungeonLootItem[];
   lootAssignments: Record<string, string>;
@@ -402,6 +404,8 @@ export interface GameState {
   bunker: BunkerInfo | null;
   votes: Record<string, string>; // voterId -> targetId
   tiedCandidates: string[];
+  witchHuntActive?: boolean;
+  noSkipVoting?: boolean;
   lastRoundResult: RoundResult | null;
   chat: ChatMessage[];
   dungeon?: DungeonState | null;
@@ -427,6 +431,8 @@ export interface PlayerView {
   votedPlayerIds: string[];
   myVote: string | null;
   tiedCandidates: string[];
+  witchHuntActive?: boolean;
+  noSkipVoting?: boolean;
   lastRoundResult: RoundResult | null;
   chat: ChatMessage[];
   dungeon?: DungeonState | null;
@@ -466,6 +472,8 @@ export type ClientAction =
     }
   | { type: 'DUNGEON_COMBAT_CHOICE'; choice: DungeonCombatChoice }
   | { type: 'DUNGEON_RESOLVE_COMBAT' }
+  | { type: 'DUNGEON_VOTE_DISTRIBUTOR'; targetPlayerId: string }
+  | { type: 'DUNGEON_RESOLVE_DISTRIBUTOR' }
   | { type: 'DUNGEON_DISTRIBUTE_LOOT'; assignments: Record<string, string> }
   | { type: 'CAST_VOTE'; targetPlayerId: string }
   | { type: 'CHAT'; text: string }

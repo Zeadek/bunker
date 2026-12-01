@@ -55,6 +55,8 @@ interface GameScreenProps {
   onTransferBonusTrait?: (bonusId: string, targetPlayerId: string) => void;
   onDungeonCombatChoice?: (choice: DungeonCombatChoice) => void;
   onDungeonResolveCombat?: () => void;
+  onDungeonVoteDistributor?: (targetPlayerId: string) => void;
+  onDungeonResolveDistributor?: () => void;
   onDungeonDistributeLoot?: (assignments: Record<string, string>) => void;
   onCastVote: (targetPlayerId: string) => void;
   onSendChat: (text: string) => void;
@@ -222,6 +224,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   onTransferBonusTrait,
   onDungeonCombatChoice,
   onDungeonResolveCombat,
+  onDungeonVoteDistributor,
+  onDungeonResolveDistributor,
   onDungeonDistributeLoot,
   onCastVote,
   onSendChat,
@@ -241,6 +245,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     typeof window !== 'undefined' ? window.innerWidth >= 960 : true
   );
   const [showExiledDossier, setShowExiledDossier] = useState(false);
+  const [showDeadPlayers, setShowDeadPlayers] = useState(false);
+  const [chatFilter, setChatFilter] = useState<'chat' | 'log' | 'all'>('chat');
   const [transferBonusId, setTransferBonusId] = useState<string | null>(null);
   const [unreadChat, setUnreadChat] = useState(0);
   const lastSeenChatCountRef = useRef(view.chat.length);
@@ -687,7 +693,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               <span className="badge badge-danger">🤐 Вы лишены голоса</span>
             ) : (
               <>
-                {me?.alive && !view.myVote && (
+                {me?.alive && !view.myVote && (!view.noSkipVoting ? (
                   <button
                     className="btn btn-outline"
                     style={{ padding: '4px 10px', fontSize: 12 }}
@@ -696,7 +702,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   >
                     Скипнуть раунд
                   </button>
-                )}
+                ) : (
+                  <span className="badge badge-danger" title="Охота на ведьм: скип запрещён">
+                    🔥 Без скипа
+                  </span>
+                ))}
                 {view.myVote === SKIP_VOTE_ID && (
                   <span className="badge">Вы за скип раунда</span>
                 )}
@@ -718,8 +728,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           ))}
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {view.players.map((p) => {
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {view.players
+            .filter((p) => p.alive || showDeadPlayers)
+            .sort((a, b) => Number(b.alive) - Number(a.alive))
+            .map((p) => {
             const isTurn = view.phase === 'reveal' && view.currentTurnPlayerId === p.id;
             const canVoteFor =
               view.phase === 'voting' &&
@@ -735,11 +748,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 key={p.id}
                 className="card-subtle"
                 style={{
+                  padding: '8px 10px',
                   opacity: p.alive ? 1 : 0.55,
                   borderColor: isTurn ? 'var(--amber)' : undefined,
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span style={{ fontWeight: 700 }}>{p.name}</span>
                     {p.id === me?.id && <span className="badge">Вы</span>}
@@ -819,6 +833,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               </div>
             );
           })}
+          {view.players.some((p) => !p.alive) && (
+            <button
+              type="button"
+              className="btn btn-outline"
+              style={{ fontSize: 12, padding: '5px 10px', alignSelf: 'flex-start' }}
+              onClick={() => setShowDeadPlayers((v) => !v)}
+            >
+              {showDeadPlayers
+                ? 'Скрыть выбывших'
+                : `Показать выбывших (${view.players.filter((p) => !p.alive).length})`}
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -929,40 +955,71 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     );
   };
 
-  const renderChatSection = () => (
-    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-        <MessageSquare size={18} color="var(--amber)" />
-        Лог и чат бункера
-      </div>
-
-      <div
-        ref={chatScrollRef}
-        style={{
-          height: 260,
-          overflowY: 'auto',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 6,
-          padding: 8,
-          background: '#0d131c',
-          borderRadius: 10,
-          border: '1px solid var(--border)',
-        }}
-      >
-        {view.chat.map((m) => (
-          <div key={m.id} style={{ fontSize: 13, lineHeight: 1.4 }}>
-            {m.isSystem ? (
-              <span style={{ color: 'var(--amber)' }}>• {m.text}</span>
-            ) : (
-              <>
-                <strong style={{ color: '#93c5fd' }}>{m.senderName}: </strong>
-                <span>{m.text}</span>
-              </>
-            )}
+  const renderChatSection = () => {
+    const filteredChat = view.chat.filter((m) =>
+      chatFilter === 'chat' ? !m.isSystem : chatFilter === 'log' ? Boolean(m.isSystem) : true
+    );
+    return (
+      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <MessageSquare size={18} color="var(--amber)" />
+            {chatFilter === 'chat' ? 'Живой чат' : chatFilter === 'log' ? 'Лог событий' : 'Чат и лог'}
           </div>
-        ))}
-      </div>
+          <div style={{ display: 'flex', gap: 4 }}>
+            {(
+              [
+                ['chat', '💬 Чат'],
+                ['log', '📜 Лог'],
+                ['all', 'Все'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={chatFilter === key ? 'btn btn-amber' : 'btn btn-outline'}
+                style={{ padding: '3px 8px', fontSize: 11 }}
+                onClick={() => setChatFilter(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div
+          ref={chatScrollRef}
+          style={{
+            height: 260,
+            overflowY: 'auto',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+            padding: 8,
+            background: '#0d131c',
+            borderRadius: 10,
+            border: '1px solid var(--border)',
+          }}
+        >
+          {filteredChat.length === 0 ? (
+            <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+              {chatFilter === 'chat' ? 'Сообщений пока нет. Напишите первым!' : 'Событий пока нет.'}
+            </div>
+          ) : (
+            filteredChat.map((m) => (
+              <div key={m.id} style={{ fontSize: 13, lineHeight: 1.4 }}>
+                {m.isSystem ? (
+                  <span style={{ color: 'var(--amber)' }}>• {m.text}</span>
+                ) : (
+                  <>
+                    <strong style={{ color: '#93c5fd' }}>{m.senderName}: </strong>
+                    <span>{m.text}</span>
+                  </>
+                )}
+              </div>
+            ))
+          )}
+        </div>
 
       <form
         style={{ display: 'flex', gap: 8 }}
@@ -984,7 +1041,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         </button>
       </form>
     </div>
-  );
+    );
+  };
 
   const eligibleVotersCount = view.players.filter((p) => p.alive && !p.silenced).length;
   const allVotesCollected = eligibleVotersCount > 0 && view.votedPlayerIds.length >= eligibleVotersCount;
@@ -1111,6 +1169,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           view.dungeon &&
           onDungeonCombatChoice &&
           onDungeonResolveCombat &&
+          onDungeonVoteDistributor &&
+          onDungeonResolveDistributor &&
           onDungeonDistributeLoot && (
             <DungeonQuestCard
               dungeon={view.dungeon}
@@ -1120,6 +1180,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               players={view.players}
               onCombatChoice={onDungeonCombatChoice}
               onResolveCombat={onDungeonResolveCombat}
+              onVoteDistributor={onDungeonVoteDistributor}
+              onResolveDistributor={onDungeonResolveDistributor}
               onDistributeLoot={onDungeonDistributeLoot}
             />
           )}

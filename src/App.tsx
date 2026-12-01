@@ -27,6 +27,8 @@ import {
   createInitialState,
   distributeDungeonLoot,
   forceResolveDungeonCombat,
+  forceResolveDungeonDistributor,
+  voteDungeonDistributor,
   disconnectPlayer,
   getPlayerView,
   hostRerollBonusTrait,
@@ -255,6 +257,26 @@ export function App() {
           syncAllViews(res.state);
           break;
         }
+        case 'DUNGEON_VOTE_DISTRIBUTOR': {
+          const res = voteDungeonDistributor(current, senderId, action.targetPlayerId);
+          if (res.error) {
+            if (senderId === playerId) setErrorText(res.error);
+            else hostPeerRef.current?.sendToPlayer(senderId, { type: 'ERROR', message: res.error });
+            return;
+          }
+          syncAllViews(res.state);
+          break;
+        }
+        case 'DUNGEON_RESOLVE_DISTRIBUTOR': {
+          if (senderId !== playerId) return;
+          const res = forceResolveDungeonDistributor(current);
+          if (res.error) {
+            setErrorText(res.error);
+            return;
+          }
+          syncAllViews(res.state);
+          break;
+        }
         case 'DUNGEON_DISTRIBUTE_LOOT': {
           const res = distributeDungeonLoot(current, senderId, action.assignments);
           if (res.error) {
@@ -398,6 +420,8 @@ export function App() {
               cur.dungeon &&
                 ((cur.dungeon.step === 'combat' &&
                   cur.players.some((p) => p.isBot && p.alive && !cur.dungeon!.combatChoices[p.id])) ||
+                  (cur.dungeon.step === 'elect_distributor' &&
+                    cur.players.some((p) => p.isBot && p.alive && !cur.dungeon!.distributorVotes[p.id])) ||
                   (cur.dungeon.step === 'loot' &&
                     cur.players.some((p) => p.isBot && p.alive && p.id === cur.dungeon!.distributorId)))
             )
@@ -686,6 +710,10 @@ export function App() {
         dispatchAction({ type: 'DUNGEON_COMBAT_CHOICE', choice })
       }
       onDungeonResolveCombat={() => dispatchAction({ type: 'DUNGEON_RESOLVE_COMBAT' })}
+      onDungeonVoteDistributor={(targetPlayerId) =>
+        dispatchAction({ type: 'DUNGEON_VOTE_DISTRIBUTOR', targetPlayerId })
+      }
+      onDungeonResolveDistributor={() => dispatchAction({ type: 'DUNGEON_RESOLVE_DISTRIBUTOR' })}
       onDungeonDistributeLoot={(assignments) =>
         dispatchAction({ type: 'DUNGEON_DISTRIBUTE_LOOT', assignments })
       }

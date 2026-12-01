@@ -45,32 +45,40 @@ const DUNGEON_FLOORS: FloorTemplate[] = [
 
 const MEDALLION_SUN: Omit<DungeonLootItem, 'id'> = {
   label: 'Талисман',
-  value: 'Половинка медальона: Солнце (соберите обе для абсолютного здоровья)',
+  value: 'Половинка медальона: Солнце',
 };
 
 const MEDALLION_MOON: Omit<DungeonLootItem, 'id'> = {
   label: 'Талисман',
-  value: 'Половинка медальона: Луна (соберите обе для абсолютного здоровья)',
+  value: 'Половинка медальона: Луна',
 };
 
 const BLOOD_COMMUNION_LOOT: Omit<DungeonLootItem, 'id'> = {
   label: 'Запретный дар',
-  value: 'Причастие крови (тайное исцеление)',
+  value: 'Причастие крови',
 };
 
-const GOOD_LOOT_POOL: Array<Omit<DungeonLootItem, 'id'>> = [
-  { label: 'Трофей подземелья', value: 'Синий флакон (зелье лечения)' },
-  { label: 'Реликвия', value: 'Оберег Древнего бога (защита от изгнания)' },
-  { label: 'Фолиант', value: 'Том просвещения (разведка тайн)' },
-  { label: 'Талисман', value: 'Монетка удачи Кахары (бросок судьбы 50/50)' },
-  { label: 'Снаряжение', value: 'Костяная пила (атака и ампутация)' },
-  { label: 'Реликвия', value: 'Знак Сильвиан (лечение и восстановление)' },
+const REVIVE_SCROLL_LOOT: Omit<DungeonLootItem, 'id'> = {
+  label: 'Реликвия',
+  value: 'Свиток некромантии',
+};
+
+const COMMON_LOOT_POOL: Array<Omit<DungeonLootItem, 'id'>> = [
+  { label: 'Припасы', value: 'Бинт и флакон зелья лечения' },
+  { label: 'Припасы', value: 'Тусклый факел' },
+  { label: 'Припасы', value: 'Сухой паёк на два дня' },
+  { label: 'Находка', value: 'Ржавый ключ от камер' },
+  { label: 'Находка', value: 'Пустая стеклянная фляга' },
+  { label: 'Фолиант', value: 'Том просвещения для разведки тайн' },
+  { label: 'Талисман', value: 'Монетка судьбы' },
+  { label: 'Снаряжение', value: 'Костяная пила для ампутации' },
+  { label: 'Реликвия', value: 'Оберег защиты от изгнания' },
 ];
 
 const CURSED_LOOT_POOL: Array<Omit<DungeonLootItem, 'id'>> = [
-  { label: 'Проклятый трофей', value: 'Гнилой паёк из камер (обуза)', isCursed: true },
-  { label: 'Проклятый трофей', value: 'Ржавый обломок кандалов (балласт)', isCursed: true },
-  { label: 'Проклятый трофей', value: 'Истлевшая тряпка культиста (бесполезно)', isCursed: true },
+  { label: 'Проклятый трофей', value: 'Гнилой паёк из камер', isCursed: true },
+  { label: 'Проклятый трофей', value: 'Ржавый обломок кандалов', isCursed: true },
+  { label: 'Проклятый трофей', value: 'Истлевшая тряпка культиста', isCursed: true },
 ];
 
 function uid(prefix = 'dq'): string {
@@ -101,6 +109,7 @@ export function createDungeonFloor(state: GameState): DungeonState {
     step: 'combat',
     combatChoices: {},
     combatSummary: [],
+    distributorVotes: {},
     distributorId: null,
     lootPool: [],
     lootAssignments: {},
@@ -120,41 +129,46 @@ function hasCombatEdge(player: Player): boolean {
   return false;
 }
 
-function generateLootPool(state: GameState, count: number): DungeonLootItem[] {
+function isCriticallyHurt(player: Player): boolean {
+  const low = player.traits.health.value.toLowerCase();
+  return low.includes('тяжёлая стадия') || low.includes('критическое');
+}
+
+function generateLootPool(state: GameState, aliveCount: number): DungeonLootItem[] {
+  // Real scarcity: fewer items than alive players (2..6)
+  const targetCount = Math.max(2, Math.min(6, Math.ceil(aliveCount * 0.55)));
   const items: Array<Omit<DungeonLootItem, 'id'>> = [];
 
-  // Make sure medallion halves and blood communion can appear across floors
   const existingValues = state.players.flatMap((p) => p.bonusTraits.map((b) => b.value.toLowerCase()));
   const hasSun = existingValues.some((v) => v.includes('солнце'));
   const hasMoon = existingValues.some((v) => v.includes('луна'));
+  const hasExiled = state.players.some((p) => !p.alive && !p.escapedVictory);
 
-  if (!hasSun && (state.round === 1 || Math.random() < 0.65)) {
+  if (!hasSun && (state.round === 1 || Math.random() < 0.45)) {
     items.push(MEDALLION_SUN);
   }
-  if (!hasMoon && (state.round >= 2 || Math.random() < 0.45)) {
+  if (!hasMoon && state.round >= 2 && Math.random() < 0.45) {
     items.push(MEDALLION_MOON);
   }
-  if (Math.random() < 0.65) {
+  if (Math.random() < 0.4) {
     items.push(BLOOD_COMMUNION_LOOT);
   }
+  if (hasExiled && Math.random() < 0.35) {
+    items.push(REVIVE_SCROLL_LOOT);
+  }
 
-  // Always include at least 1 cursed/junk item if there are >= 2 players
-  if (count >= 2) {
+  if (targetCount >= 3) {
     items.push(shuffle(CURSED_LOOT_POOL)[0]);
   }
 
-  const goodShuffled = shuffle(GOOD_LOOT_POOL);
-  let gIdx = 0;
-  while (items.length < count) {
-    if (items.length % 3 === 2) {
-      items.push(shuffle(CURSED_LOOT_POOL)[0]);
-    } else {
-      items.push(goodShuffled[gIdx % goodShuffled.length]);
-      gIdx++;
-    }
+  const commonShuffled = shuffle(COMMON_LOOT_POOL);
+  let idx = 0;
+  while (items.length < targetCount) {
+    items.push(commonShuffled[idx % commonShuffled.length]);
+    idx++;
   }
 
-  return shuffle(items.slice(0, count)).map((item) => ({
+  return shuffle(items.slice(0, targetCount)).map((item) => ({
     ...item,
     id: uid('loot'),
   }));
@@ -179,78 +193,145 @@ export function resolveDungeonCombat(
   }
 
   const summary: string[] = [];
-  const meritScores: Record<string, number> = {};
   let updatedPlayers = [...state.players];
+  const floor = state.dungeon.floor;
+
+  // Handle Marriage of Flesh pairs first
+  const marriageCandidates = alivePlayers.filter((p) => choices[p.id] === 'marriage');
+  const mergedOutIds = new Set<string>();
+  for (let i = 0; i + 1 < marriageCandidates.length; i += 2) {
+    const primary = marriageCandidates[i];
+    const partner = marriageCandidates[i + 1];
+    mergedOutIds.add(partner.id);
+    updatedPlayers = updatedPlayers.map((pl) => {
+      if (pl.id === primary.id) {
+        return {
+          ...pl,
+          hasImmunity: true,
+          voteWeight: pl.voteWeight + 1,
+          traits: {
+            ...pl.traits,
+            health: { ...pl.traits.health, value: 'Брак плоти (сильное слияние)', revealed: true },
+          },
+        };
+      }
+      if (pl.id === partner.id) {
+        return { ...pl, alive: false, hasImmunity: false, voteWeight: 1 };
+      }
+      return pl;
+    });
+    summary.push(
+      `🩸 ${primary.name} и ${partner.name} слились в «Брак плоти» — один стал могучим, второй растворился в союзе!`
+    );
+  }
+  if (marriageCandidates.length % 2 === 1) {
+    const loner = marriageCandidates[marriageCandidates.length - 1];
+    updatedPlayers = updatedPlayers.map((pl) =>
+      pl.id === loner.id ? { ...pl, voteWeight: Math.max(0, pl.voteWeight - 1) } : pl
+    );
+    summary.push(`🕯️ ${loner.name} звал кого-то в «Союз плоти», но все отшатнулись (-1 к голосу).`);
+  }
 
   for (const p of alivePlayers) {
-    meritScores[p.id] = 0;
+    if (mergedOutIds.has(p.id) || choices[p.id] === 'marriage') continue;
     const choice = choices[p.id];
-    const currentActor = updatedPlayers.find((pl) => pl.id === p.id) ?? p;
+    const actor = updatedPlayers.find((pl) => pl.id === p.id) ?? p;
+    if (!actor.alive) continue;
 
     if (choice === 'vanguard') {
-      const winChance = hasCombatEdge(currentActor) ? 0.78 : 0.45;
+      const winChance = hasCombatEdge(actor) ? 0.75 : 0.42;
       if (Math.random() < winChance) {
-        meritScores[p.id] += 3 + Math.random();
-        summary.push(`⚔️ ${p.name} пошёл в авангард и оттеснил тварь!`);
+        summary.push(`⚔️ ${p.name} пошёл в авангард и удержал натиск врага!`);
       } else {
-        const nextHealth = helpers.safeHarmHealth(currentActor);
-        updatedPlayers = updatedPlayers.map((pl) =>
-          pl.id === p.id
-            ? { ...pl, traits: { ...pl.traits, health: { ...pl.traits.health, value: nextHealth } } }
-            : pl
-        );
-        summary.push(`🩸 ${p.name} попал под удар в авангарде (${nextHealth}).`);
+        const fatalChance = isCriticallyHurt(actor) ? 0.35 : floor >= 3 ? 0.2 : 0;
+        if (!actor.medallionImmunity && !actor.isAmorphousMonster && Math.random() < fatalChance) {
+          updatedPlayers = updatedPlayers.map((pl) =>
+            pl.id === p.id ? { ...pl, alive: false, hasImmunity: false, voteWeight: 1 } : pl
+          );
+          summary.push(`💀 ${p.name} пал в бою на этаже ${floor}!`);
+        } else {
+          const nextHealth = helpers.safeHarmHealth(actor);
+          updatedPlayers = updatedPlayers.map((pl) =>
+            pl.id === p.id
+              ? { ...pl, traits: { ...pl.traits, health: { ...pl.traits.health, value: nextHealth } } }
+              : pl
+          );
+          summary.push(`🩸 ${p.name} получил ранение в авангарде (${nextHealth}).`);
+        }
       }
     } else if (choice === 'trick') {
       if (Math.random() < 0.55) {
-        meritScores[p.id] += 1.5 + Math.random();
-        summary.push(`🕵️ ${p.name} ловко обошёл ловушку и вышел сухим из воды.`);
+        summary.push(`🕵️ ${p.name} ловко проскочил ловушки этажа.`);
       } else {
+        const nextHealth = helpers.safeHarmHealth(actor);
         updatedPlayers = updatedPlayers.map((pl) =>
-          pl.id === p.id ? { ...pl, voteWeight: Math.max(0, pl.voteWeight - 1) } : pl
+          pl.id === p.id
+            ? {
+                ...pl,
+                voteWeight: Math.max(0, pl.voteWeight - 1),
+                traits: { ...pl.traits, health: { ...pl.traits.health, value: nextHealth } },
+              }
+            : pl
         );
-        summary.push(`🕯️ ${p.name} в панике потерял самообладание (-1 к голосу в этом раунде).`);
+        summary.push(`🕯️ ${p.name} угодил в ловушку (-1 к голосу и ${nextHealth}).`);
       }
     } else {
-      // coin 50/50
+      // coin 50/50: high reward, lethal risk
       if (Math.random() < 0.5) {
-        meritScores[p.id] += 4 + Math.random();
         updatedPlayers = updatedPlayers.map((pl) =>
           pl.id === p.id ? { ...pl, hasImmunity: true } : pl
         );
-        summary.push(`🪙 ${p.name} бросил монетку судьбы — ОРЁЛ! Нашёл благословение (иммунитет).`);
+        summary.push(`🪙 ${p.name} вытянул ОРЛА! Благословение судьбы (иммунитет от изгнания).`);
       } else {
-        const nextHealth = helpers.safeHarmHealth(currentActor);
-        updatedPlayers = updatedPlayers.map((pl) =>
-          pl.id === p.id
-            ? { ...pl, traits: { ...pl.traits, health: { ...pl.traits.health, value: nextHealth } } }
-            : pl
-        );
-        summary.push(`🪙 ${p.name} проиграл бросок монетки — РЕШКА! Получил ранение (${nextHealth}).`);
+        const fatalChance = isCriticallyHurt(actor) ? 0.5 : floor >= 3 ? 0.4 : 0.18;
+        if (!actor.medallionImmunity && !actor.isAmorphousMonster && Math.random() < fatalChance) {
+          updatedPlayers = updatedPlayers.map((pl) =>
+            pl.id === p.id ? { ...pl, alive: false, hasImmunity: false, voteWeight: 1 } : pl
+          );
+          summary.push(`💀 ${p.name} проиграл бросок монетки — РЕШКА! Смертельная ловушка.`);
+        } else {
+          const nextHealth = helpers.safeHarmHealth(actor);
+          updatedPlayers = updatedPlayers.map((pl) =>
+            pl.id === p.id
+              ? { ...pl, traits: { ...pl.traits, health: { ...pl.traits.health, value: nextHealth } } }
+              : pl
+          );
+          summary.push(`🪙 ${p.name} проиграл монетку — РЕШКА! Тяжёлая рана (${nextHealth}).`);
+        }
       }
     }
   }
 
-  const bestPlayer = [...alivePlayers].sort(
-    (a, b) => (meritScores[b.id] ?? 0) - (meritScores[a.id] ?? 0)
-  )[0];
-  const distributorId = bestPlayer?.id ?? alivePlayers[0].id;
-  const lootPool = generateLootPool(state, alivePlayers.length);
+  const remainingAlive = updatedPlayers.filter((p) => p.alive);
+  if (remainingAlive.length === 0) {
+    const deadDungeon: DungeonState = {
+      ...state.dungeon,
+      combatChoices: choices,
+      combatSummary: summary,
+      step: 'done',
+    };
+    return {
+      state: helpers.addSystemChat(
+        { ...state, players: updatedPlayers, dungeon: deadDungeon },
+        `💀 Никто не пережил этаж ${floor}.`
+      ),
+    };
+  }
 
   const nextDungeon: DungeonState = {
     ...state.dungeon,
     combatChoices: choices,
     combatSummary: summary,
-    step: 'loot',
-    distributorId,
-    lootPool,
+    step: 'elect_distributor',
+    distributorVotes: {},
+    distributorId: null,
+    lootPool: [],
     lootAssignments: {},
   };
 
-  const distributorName = bestPlayer?.name ?? 'Раздающий';
   const next = helpers.addSystemChat(
     { ...state, players: updatedPlayers, dungeon: nextDungeon },
-    `🕯️ Бой на этаже ${state.dungeon.floor} завершён! Раздающим добычи выбран: ${distributorName}.`
+    `🕯️ Бой на этаже ${floor} окончен! Выберите Раздающего для дележки найденных припасов.`
   );
   return { state: next };
 }
@@ -280,9 +361,79 @@ export function submitDungeonCombatChoice(
   };
 
   const aliveIds = nextState.players.filter((p) => p.alive).map((p) => p.id);
-  const allChosen = aliveIds.every((id) => Boolean(updatedChoices[id]));
-  if (allChosen) {
+  if (aliveIds.every((id) => Boolean(updatedChoices[id]))) {
     return resolveDungeonCombat(nextState, helpers);
+  }
+  return { state: nextState };
+}
+
+export function resolveDungeonDistributor(
+  state: GameState,
+  helpers: DungeonEngineHelpers
+): { state: GameState; error?: string } {
+  if (!state.dungeon || state.dungeon.step !== 'elect_distributor') {
+    return { state, error: 'Сейчас не голосование за Раздающего.' };
+  }
+  const alivePlayers = state.players.filter((p) => p.alive);
+  if (alivePlayers.length === 0) return { state };
+
+  const tally = new Map<string, number>();
+  for (const p of alivePlayers) tally.set(p.id, 0);
+  for (const targetId of Object.values(state.dungeon.distributorVotes)) {
+    if (tally.has(targetId)) {
+      tally.set(targetId, (tally.get(targetId) ?? 0) + 1);
+    }
+  }
+  const sorted = [...tally.entries()].sort((a, b) => b[1] - a[1]);
+  const topScore = sorted[0]?.[1] ?? 0;
+  const leaders = sorted.filter(([, s]) => s === topScore).map(([id]) => id);
+  const pickedId = leaders[Math.floor(Math.random() * leaders.length)] ?? alivePlayers[0].id;
+  const pickedName = alivePlayers.find((p) => p.id === pickedId)?.name ?? 'Раздающий';
+
+  const lootPool = generateLootPool(state, alivePlayers.length);
+  const nextDungeon: DungeonState = {
+    ...state.dungeon,
+    step: 'loot',
+    distributorId: pickedId,
+    lootPool,
+  };
+
+  return {
+    state: helpers.addSystemChat(
+      { ...state, dungeon: nextDungeon },
+      `🎁 Группа выбрала Раздающего: ${pickedName}! Найдено ${lootPool.length} припасов на ${alivePlayers.length} чел.`
+    ),
+  };
+}
+
+export function submitDistributorVote(
+  state: GameState,
+  voterId: string,
+  targetPlayerId: string,
+  helpers: DungeonEngineHelpers
+): { state: GameState; error?: string } {
+  if (state.phase !== 'discussion' || !state.dungeon || state.dungeon.step !== 'elect_distributor') {
+    return { state, error: 'Сейчас не выбор Раздающего.' };
+  }
+  const voter = state.players.find((p) => p.id === voterId && p.alive);
+  const target = state.players.find((p) => p.id === targetPlayerId && p.alive);
+  if (!voter || !target) return { state, error: 'Выберите живого игрока.' };
+
+  const nextVotes = {
+    ...state.dungeon.distributorVotes,
+    [voterId]: targetPlayerId,
+  };
+  const nextState: GameState = {
+    ...state,
+    dungeon: {
+      ...state.dungeon,
+      distributorVotes: nextVotes,
+    },
+  };
+
+  const aliveIds = nextState.players.filter((p) => p.alive).map((p) => p.id);
+  if (aliveIds.every((id) => Boolean(nextVotes[id]))) {
+    return resolveDungeonDistributor(nextState, helpers);
   }
   return { state: nextState };
 }
@@ -300,28 +451,35 @@ export function submitDungeonDistribution(
     return { state, error: 'Только выбранный Раздающий может распределять добычу.' };
   }
 
-  const alivePlayers = state.players.filter((p) => p.alive);
+  const aliveIds = new Set(state.players.filter((p) => p.alive).map((p) => p.id));
   const poolById = new Map(state.dungeon.lootPool.map((item) => [item.id, item]));
   const usedLootIds = new Set<string>();
+  const cleanAssignments: Record<string, string> = {};
 
-  for (const p of alivePlayers) {
-    const lootId = assignments[p.id];
-    if (!lootId || !poolById.has(lootId) || usedLootIds.has(lootId)) {
-      return { state, error: 'Каждому живому игроку нужно выдать уникальную карточку добычи.' };
+  for (const [playerId, lootId] of Object.entries(assignments)) {
+    if (!lootId) continue;
+    if (!aliveIds.has(playerId) || !poolById.has(lootId) || usedLootIds.has(lootId)) {
+      return { state, error: 'Некорректное распределение карточек.' };
     }
     usedLootIds.add(lootId);
+    cleanAssignments[playerId] = lootId;
+  }
+
+  if (Object.keys(cleanAssignments).length === 0 && state.dungeon.lootPool.length > 0) {
+    return { state, error: 'Раздайте хотя бы один предмет из найденных.' };
   }
 
   const combinedMessages: string[] = [];
   const updatedPlayers = state.players.map((p) => {
-    if (!p.alive) return p;
-    const loot = poolById.get(assignments[p.id]);
+    const lootId = cleanAssignments[p.id];
+    if (!p.alive || !lootId) return p;
+    const loot = poolById.get(lootId);
     if (!loot) return p;
     const bonus: BonusTrait = {
       id: loot.id,
       label: loot.label,
       value: loot.value,
-      revealed: false, // Closed distribution: players see only their own loot
+      revealed: false,
     };
     const nextPlayer: Player = {
       ...p,
@@ -337,21 +495,22 @@ export function submitDungeonDistribution(
   });
 
   const actorName = state.players.find((p) => p.id === actorId)?.name ?? 'Раздающий';
+  const givenCount = Object.keys(cleanAssignments).length;
   let next: GameState = {
     ...state,
     players: updatedPlayers,
     dungeon: {
       ...state.dungeon,
       step: 'done',
-      lootAssignments: assignments,
+      lootAssignments: cleanAssignments,
       resolvedLootNotes: [
-        `${actorName} распределил ${alivePlayers.length} наград(ы) в закрытую. Смотрите своё досье!`,
+        `${actorName} распределил ${givenCount} припасов в закрытую. Кому досталось — смотрите в своём досье!`,
       ],
     },
   };
   next = helpers.addSystemChat(
     next,
-    `🎁 ${actorName} раздал добычу подземелья в закрытую! Проверьте свои доп. поля.`
+    `🎁 ${actorName} раздал ${givenCount} припасов в закрытую!`
   );
   for (const msg of combinedMessages) {
     next = helpers.addSystemChat(next, msg);
@@ -376,13 +535,29 @@ export function runDungeonBotTurn(
     let choice: DungeonCombatChoice = 'trick';
     if (hasCombatEdge(pendingBot)) {
       choice = 'vanguard';
-    } else if (pendingBot.name === 'Бот Кахара' || Math.random() < 0.3) {
+    } else if (isCriticallyHurt(pendingBot) && state.round >= 2 && Math.random() < 0.4) {
+      choice = 'marriage';
+    } else if (pendingBot.name === 'Бот Кахара' || Math.random() < 0.25) {
       choice = 'coin';
-    } else if (Math.random() < 0.45) {
+    } else if (Math.random() < 0.5) {
       choice = 'vanguard';
     }
 
     const res = submitDungeonCombatChoice(state, pendingBot.id, choice, helpers);
+    return { state: res.state, acted: !res.error };
+  }
+
+  if (state.dungeon.step === 'elect_distributor') {
+    const pendingBot = state.players.find(
+      (p) => p.isBot && p.alive && !state.dungeon!.distributorVotes[p.id]
+    );
+    if (!pendingBot) return { state, acted: false };
+    const alivePlayers = state.players.filter((p) => p.alive);
+    const target =
+      Math.random() < 0.35
+        ? pendingBot
+        : alivePlayers[Math.floor(Math.random() * alivePlayers.length)];
+    const res = submitDistributorVote(state, pendingBot.id, target.id, helpers);
     return { state: res.state, acted: !res.error };
   }
 
@@ -393,17 +568,18 @@ export function runDungeonBotTurn(
     if (!distBot) return { state, acted: false };
 
     const alivePlayers = state.players.filter((p) => p.alive);
-    // Bot keeps a good item for itself and shuffles the rest
     const sortedLoot = [...state.dungeon.lootPool].sort(
       (a, b) => Number(Boolean(a.isCursed)) - Number(Boolean(b.isCursed))
     );
     const assignments: Record<string, string> = {};
-    assignments[distBot.id] = sortedLoot[0].id;
+    if (sortedLoot.length > 0) {
+      assignments[distBot.id] = sortedLoot[0].id;
+    }
     const remainingLoot = shuffle(sortedLoot.slice(1));
-    const others = alivePlayers.filter((p) => p.id !== distBot.id);
-    others.forEach((p, idx) => {
-      assignments[p.id] = remainingLoot[idx].id;
-    });
+    const others = shuffle(alivePlayers.filter((p) => p.id !== distBot.id));
+    for (let i = 0; i < Math.min(others.length, remainingLoot.length); i++) {
+      assignments[others[i].id] = remainingLoot[i].id;
+    }
 
     const res = submitDungeonDistribution(state, distBot.id, assignments, helpers);
     return { state: res.state, acted: !res.error };

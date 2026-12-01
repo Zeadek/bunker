@@ -351,6 +351,7 @@ const ABILITY_BADGES: Record<TraitAbilityKind, string> = {
   death_note: '📓 Тетрадь',
   portal_escape: '🌀 Портал',
   blood_communion: '🩸 Причастие',
+  revive_dead: '⚰️ Воскрешение',
 };
 
 export function resolveAbilityFromText(value: string): TraitAbilityInfo | null {
@@ -382,6 +383,16 @@ export function resolveAbilityFromText(value: string): TraitAbilityInfo | null {
       title: 'Причастие крови',
       description:
         'Маскирует здоровье под «Полностью здоров», но запускает скрытое разложение до Аморфного монстра.',
+      needsTargetPlayer: false,
+      canTargetSelf: true,
+    };
+  }
+
+  if (lower.includes('свиток некромантии') || lower.includes('зов из-за грани')) {
+    return {
+      kind: 'revive_dead',
+      title: 'Вернуть выбывшего',
+      description: 'Возвращает последнего или случайного выбывшего игрока в бункер с правом голоса.',
       needsTargetPlayer: false,
       canTargetSelf: true,
     };
