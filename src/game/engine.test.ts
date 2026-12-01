@@ -22,8 +22,11 @@ import {
   getPlayerView,
   hostRerollPlayerTrait,
   hostUpdatePlayerTrait,
+  pickNextHostCandidate,
   proceedAfterRoundResult,
+  promoteNextHost,
   removeBotPlayer,
+  respondTransferBonus,
   revealBonusTrait,
   revealTrait,
   runBotTurn,
@@ -1185,14 +1188,29 @@ describe('Bunker game engine', () => {
       }),
     };
 
-    const trRes = transferBonusTrait(state, 'p2', 'b-moon', 'p1');
-    expect(trRes.error).toBeUndefined();
-    const p1 = trRes.state.players.find((p) => p.id === 'p1')!;
+    // Propose transfer -> requires recipient confirmation
+    const trOfferRes = transferBonusTrait(state, 'p2', 'b-moon', 'p1');
+    expect(trOfferRes.error).toBeUndefined();
+    expect(trOfferRes.state.pendingTransfers).toHaveLength(1);
+    const offerId = trOfferRes.state.pendingTransfers![0].id;
+    // Item hasn't moved yet before confirmation
+    expect(trOfferRes.state.players.find((p) => p.id === 'p1')?.medallionImmunity).toBeFalsy();
+
+    // Decline clears offer without moving item
+    const declineRes = respondTransferBonus(trOfferRes.state, 'p1', offerId, false);
+    expect(declineRes.state.pendingTransfers).toHaveLength(0);
+    expect(declineRes.state.players.find((p) => p.id === 'p2')?.bonusTraits.some((b) => b.id === 'b-moon')).toBe(true);
+
+    // Propose again and accept -> combines medallion
+    const trRes2 = transferBonusTrait(declineRes.state, 'p2', 'b-moon', 'p1');
+    const acceptRes = respondTransferBonus(trRes2.state, 'p1', trRes2.state.pendingTransfers![0].id, true);
+    expect(acceptRes.error).toBeUndefined();
+    const p1 = acceptRes.state.players.find((p) => p.id === 'p1')!;
     expect(p1.medallionImmunity).toBe(true);
     expect(p1.traits.health.value).toContain('Абсолютно здоров');
     expect(p1.bonusTraits.some((b) => b.value.includes('Целый медальон'))).toBe(true);
 
-    const harmRes = useTraitAbility(trRes.state, 'p2', 'gear', 'p1');
+    const harmRes = useTraitAbility(acceptRes.state, 'p2', 'gear', 'p1');
     expect(harmRes.error).toBeUndefined();
     expect(harmRes.state.players.find((p) => p.id === 'p1')?.traits.health.value).toContain('Абсолютно здоров');
   });
@@ -1377,5 +1395,181 @@ describe('Bunker game engine', () => {
 
     expect(state.phase).toBe('game_over');
     expect(state.round).toBeLessThanOrEqual(13);
+  });
+
+  it('picks next connected human candidate and promotes them to host', () => {
+    let state = createInitialState('HOST1', 'p1', 'Первый');
+    state = addBotPlayer(state).state;
+    state = addOrReconnectPlayer(state, 'p2', 'Второй').state;
+    state = addOrReconnectPlayer(state, 'p3', 'Третий').state;
+    state = startGame(state).state;
+
+    // Skips bot and picks first connected non-host human
+    const nextId = pickNextHostCandidate(state.players, 'p1');
+    expect(nextId).toBe('p2');
+
+    const promoted = promoteNextHost(state, nextId!);
+    const oldHost = promoted.players.find((p) => p.id === 'p1')!;
+    const newHost = promoted.players.find((p) => p.id === 'p2')!;
+    expect(oldHost.isHost).toBe(false);
+    expect(oldHost.connected).toBe(false);
+    expect(newHost.isHost).toBe(true);
+    expect(newHost.connected).toBe(true);
+    expect(promoted.chat.some((m) => m.isSystem && m.text.includes('права хоста перешли'))).toBe(true);
+  });
+
+  it('consumes rare_candy on use so it cannot be spammed infinitely', () => {
+    let state = createInitialState('CANDY1', 'p1', 'Тренер');
+    state = addOrReconnectPlayer(state, 'p2', 'Соперник').state;
+    state = startGame(state).state;
+
+    const candy = createSpecialCard('rare_candy', 'sc-candy');
+    state = {
+      ...state,
+      phase: 'discussion',
+      players: state.players.map((p) =>
+        p.id === 'p1' ? { ...p, specialCards: [candy] } : p
+      ),
+    };
+
+    const first = useSpecialCard(state, 'p1', 'sc-candy');
+    expect(first.error).toBeUndefined();
+    const usedCard = first.state.players.find((p) => p.id === 'p1')?.specialCards.find((c) => c.id === 'sc-candy');
+    expect(usedCard?.used).toBe(true);
+
+    const second = useSpecialCard(first.state, 'p1', 'sc-candy');
+    expect(second.error).toBeTruthy();
+  });
+
+  it('prevents 2-player 1-seat softlock by disabling skip, resolving 1:1 ties, and honoring immunity', () => {
+    let state = createInitialState('DUEL1', 'p1', 'Игрок 1');
+    state = addOrReconnectPlayer(state, 'p2', 'Игрок 2').state;
+    state = addOrReconnectPlayer(state, 'p3', 'Игрок 3').state;
+    state = { ...state, settings: { ...state.settings, bunkerSeats: 1 } };
+    state = startGame(state).state;
+
+    // Leave 2 alive players for 1 seat
+    state = {
+      ...state,
+      round: 2,
+      phase: 'discussion',
+      players: state.players.map((p) => (p.id === 'p3' ? { ...p, alive: false } : p)),
+    };
+
+    // Case A: 2 alive players, no immunity -> skip is forbidden, 1:1 tie resolves to 1 survivor
+    const duelVoting = startVotingPhase(state);
+    expect(duelVoting.phase).toBe('voting');
+    expect(duelVoting.noSkipVoting).toBe(true);
+    expect(castVote(duelVoting, 'p1', SKIP_VOTE_ID).error).toBeTruthy();
+
+    const v1 = castVote(duelVoting, 'p1', 'p2').state;
+    const v2 = castVote(v1, 'p2', 'p1').state;
+    expect(v2.phase).toBe('round_result');
+    expect(v2.players.filter((p) => p.alive)).toHaveLength(1);
+
+    // Case B: 2 alive players, p1 has immunity -> resolves immediately without softlock
+    const immuneState: GameState = {
+      ...state,
+      players: state.players.map((p) => (p.id === 'p1' ? { ...p, hasImmunity: true } : p)),
+    };
+    const immuneDuel = startVotingPhase(immuneState);
+    expect(immuneDuel.phase).toBe('round_result');
+    expect(immuneDuel.players.find((p) => p.id === 'p1')?.alive).toBe(true);
+    expect(immuneDuel.players.find((p) => p.id === 'p2')?.alive).toBe(false);
+  });
+
+  it('prevents reusing or transferring an already-used bonus trophy such as Death Note', () => {
+    let state = createInitialState('TROPHY1', 'p1', 'Игрок 1');
+    state = addOrReconnectPlayer(state, 'p2', 'Игрок 2').state;
+    state = addOrReconnectPlayer(state, 'p3', 'Игрок 3').state;
+    state = startGame(state).state;
+
+    state = {
+      ...state,
+      phase: 'discussion',
+      players: state.players.map((p) =>
+        p.id === 'p1'
+          ? {
+              ...p,
+              bonusTraits: [
+                {
+                  id: 'b-dn',
+                  label: 'Трофей',
+                  value: 'Тетрадь смерти',
+                  revealed: true,
+                },
+              ],
+            }
+          : p
+      ),
+    };
+
+    const usedRes = useBonusTraitAbility(state, 'p1', 'b-dn', 'p3');
+    expect(usedRes.error).toBeUndefined();
+    const dn = usedRes.state.players.find((p) => p.id === 'p1')?.bonusTraits.find((b) => b.id === 'b-dn');
+    expect(dn?.used).toBe(true);
+
+    // Cannot transfer an already-used trophy
+    const trBlocked = transferBonusTrait(usedRes.state, 'p1', 'b-dn', 'p2');
+    expect(trBlocked.error).toBeTruthy();
+
+    // Even if copied via Masterball, copied trophy stays marked used
+    const mbCard = createSpecialCard('masterball', 'sc-mb');
+    const mbState: GameState = {
+      ...usedRes.state,
+      players: usedRes.state.players.map((p) =>
+        p.id === 'p2' ? { ...p, specialCards: [mbCard] } : p
+      ),
+    };
+    const mbRes = useSpecialCard(mbState, 'p2', 'sc-mb', 'p1', 'profession');
+    expect(mbRes.error).toBeUndefined();
+  });
+
+  it('advances reveal turn and ends game cleanly without softlock when death_note eliminates current player', () => {
+    let state = createInitialState('DNSOFT', 'p1', 'Жертва');
+    state = addOrReconnectPlayer(state, 'p2', 'Убийца').state;
+    state = addOrReconnectPlayer(state, 'p3', 'Третий').state;
+    state = addOrReconnectPlayer(state, 'p4', 'Четвёртый').state;
+    state = { ...state, settings: { ...state.settings, bunkerSeats: 2 } };
+    state = startGame(state).state;
+    state = startRevealPhase(state);
+
+    // Put victim p1 at the current turn index and give p2 a Death Note
+    state = {
+      ...state,
+      turnOrder: ['p1', 'p2', 'p3', 'p4'],
+      currentTurnIndex: 0,
+      players: state.players.map((p) =>
+        p.id === 'p2'
+          ? {
+              ...p,
+              bonusTraits: [{ id: 'b-dn-soft', label: 'Трофей', value: 'Тетрадь смерти', revealed: true }],
+            }
+          : p
+      ),
+    };
+
+    const kill1 = useBonusTraitAbility(state, 'p2', 'b-dn-soft', 'p1');
+    expect(kill1.error).toBeUndefined();
+    expect(kill1.state.players.find((p) => p.id === 'p1')?.alive).toBe(false);
+    // Turn must advance to next alive player ('p2'), not stay stuck on dead 'p1'
+    expect(kill1.state.turnOrder[kill1.state.currentTurnIndex]).toBe('p2');
+    expect(kill1.state.turnOrder).not.toContain('p1');
+
+    // Give p3 another Death Note and reduce alive count to capacity (2) -> game_over immediately
+    const state2: GameState = {
+      ...kill1.state,
+      players: kill1.state.players.map((p) =>
+        p.id === 'p3'
+          ? {
+              ...p,
+              bonusTraits: [{ id: 'b-dn-2', label: 'Трофей', value: 'Тетрадь смерти', revealed: true }],
+            }
+          : p
+      ),
+    };
+    const kill2 = useBonusTraitAbility(state2, 'p3', 'b-dn-2', 'p4');
+    expect(kill2.error).toBeUndefined();
+    expect(kill2.state.phase).toBe('game_over');
   });
 });

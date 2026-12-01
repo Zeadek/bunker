@@ -42,6 +42,7 @@ import {
   DungeonCombatChoice,
   GameState,
   PackId,
+  PendingTransferOffer,
   Player,
   PlayerView,
   PublicPlayer,
@@ -597,6 +598,42 @@ export function disconnectPlayer(state: GameState, playerId: string): GameState 
       ),
     },
     `${target.name} потерял соединение.`
+  );
+}
+
+export function pickNextHostCandidate(
+  players: Array<{ id: string; isBot?: boolean; isHost?: boolean; connected?: boolean }>,
+  excludeId?: string
+): string | null {
+  const candidate = players.find(
+    (p) => !p.isBot && !p.isHost && p.connected !== false && p.id !== excludeId
+  );
+  return candidate?.id ?? null;
+}
+
+export function promoteNextHost(state: GameState, newHostId: string): GameState {
+  const newHost = state.players.find((p) => p.id === newHostId && !p.isBot);
+  if (!newHost) return state;
+  const oldHost = state.players.find((p) => p.isHost && p.id !== newHostId);
+
+  let nextPlayers = state.players.map((p) => {
+    if (p.id === newHostId) return { ...p, isHost: true, connected: true };
+    if (oldHost && p.id === oldHost.id) return { ...p, isHost: false, connected: false };
+    return p;
+  });
+
+  if (state.phase === 'lobby' && oldHost) {
+    nextPlayers = nextPlayers.filter((p) => p.id !== oldHost.id);
+  }
+
+  return addSystemChat(
+    {
+      ...state,
+      players: nextPlayers,
+    },
+    oldHost
+      ? `👑 ${oldHost.name} отключился — права хоста перешли к ${newHost.name}.`
+      : `👑 ${newHost.name} стал новым хостом комнаты.`
   );
 }
 
@@ -1211,18 +1248,57 @@ export function startVotingPhase(state: GameState): GameState {
     );
   }
 
+  const alivePlayers = state.players.filter((p) => p.alive);
+  const isFinalDuel = alivePlayers.length === 2 && kicksNeeded > 0;
+
+  if (isFinalDuel) {
+    const immune = alivePlayers.filter((p) => p.hasImmunity);
+    if (immune.length === 1) {
+      const winner = immune[0];
+      const loser = alivePlayers.find((p) => p.id !== winner.id)!;
+      const updatedPlayers = state.players.map((p) => {
+        if (p.id === loser.id) {
+          return { ...p, alive: false, hasImmunity: false, voteWeight: 1 };
+        }
+        return { ...p, hasImmunity: false, voteWeight: 1 };
+      });
+      return addSystemChat(
+        {
+          ...state,
+          phase: 'round_result',
+          players: updatedPlayers,
+          votes: {},
+          tiedCandidates: [],
+          noSkipVoting: false,
+          phaseEndsAt: null,
+          lastRoundResult: {
+            round: state.round,
+            exiledIds: [loser.id],
+            exiledNames: [loser.name],
+            wasTie: false,
+            reason: `В финальной дуэли у ${winner.name} неприкосновенность — ${loser.name} покидает бункер.`,
+          },
+        },
+        `🛡️ В финальной дуэли у ${winner.name} неприкосновенность — ${loser.name} покидает бункер!`
+      );
+    }
+  }
+
   const next = addSystemChat(
     {
       ...state,
       phase: 'voting',
       votes: {},
       tiedCandidates: [],
+      noSkipVoting: isFinalDuel ? true : state.noSkipVoting,
       phaseEndsAt:
         state.settings.votingSeconds > 0
           ? Date.now() + state.settings.votingSeconds * 1000
           : null,
     },
-    `Голосование! В этом раунде может быть изгнано до ${kicksNeeded} чел. (или раунд можно пропустить).`
+    isFinalDuel
+      ? `⚔️ Финальная дуэль! Осталось 2 игрока на ${state.bunker?.capacity ?? 1} место — пропуск раунда невозможен.`
+      : `Голосование! В этом раунде может быть изгнано до ${kicksNeeded} чел. (или раунд можно пропустить).`
   );
   return maybeAddBotChat(next, 'voting');
 }
@@ -1261,7 +1337,7 @@ export function castVote(
       return { state, error: 'При переголосовании выберите одного из спорных кандидатов.' };
     }
   } else if (state.noSkipVoting) {
-    return { state, error: 'При повторном голосовании нельзя пропустить раунд!' };
+    return { state, error: 'В этом голосовании нельзя пропустить раунд!' };
   }
 
   const nextVotes = { ...state.votes, [voterId]: targetPlayerId };
@@ -1361,6 +1437,34 @@ export function resolveVotes(state: GameState): GameState {
   }
 
   if (sorted.length === 0 || topCandidateScore === 0) {
+    if (alivePlayers.length === 2 && kicksNeeded > 0) {
+      const [pA, pB] = alivePlayers;
+      const sA = scorePlayer(pA, false);
+      const sB = scorePlayer(pB, false);
+      const loser = sA === sB ? (Math.random() < 0.5 ? pA : pB) : sA < sB ? pA : pB;
+      const winner = loser.id === pA.id ? pB : pA;
+      const nextPlayers = resetPlayers.map((p) => (p.id === loser.id ? { ...p, alive: false } : p));
+      return addSystemChat(
+        {
+          ...state,
+          phase: 'round_result',
+          players: nextPlayers,
+          votes: {},
+          tiedCandidates: [],
+          noSkipVoting: false,
+          phaseEndsAt: null,
+          lastRoundResult: {
+            round: state.round,
+            exiledIds: [loser.id],
+            exiledNames: [loser.name],
+            wasTie: true,
+            reason: `Ничья в финальной дуэли — бункер выбрал наиболее полезного выжившего (${winner.name}), ${loser.name} изгнан.`,
+            voteDetails,
+          },
+        },
+        `⚔️ Ничья в финальной дуэли — в бункере остаётся ${winner.name}, а ${loser.name} изгнан.`
+      );
+    }
     return addSystemChat(
       {
         ...state,
@@ -1387,8 +1491,36 @@ export function resolveVotes(state: GameState): GameState {
   const aboveCutoff = sorted.filter(([, score]) => score > cutoffScore).map(([id]) => id);
   const atCutoff = sorted.filter(([, score]) => score === cutoffScore).map(([id]) => id);
 
-  // Tie check: any tie for the exile slot skips the round instead of kicking randomly
+  // Tie check: any tie for the exile slot skips the round instead of kicking randomly (except 1v1 duel)
   if (aboveCutoff.length + atCutoff.length > slotsToFill) {
+    if (alivePlayers.length === 2) {
+      const [pA, pB] = alivePlayers;
+      const sA = scorePlayer(pA, false);
+      const sB = scorePlayer(pB, false);
+      const loser = sA === sB ? (Math.random() < 0.5 ? pA : pB) : sA < sB ? pA : pB;
+      const winner = loser.id === pA.id ? pB : pA;
+      const nextPlayers = resetPlayers.map((p) => (p.id === loser.id ? { ...p, alive: false } : p));
+      return addSystemChat(
+        {
+          ...state,
+          phase: 'round_result',
+          players: nextPlayers,
+          votes: {},
+          tiedCandidates: [],
+          noSkipVoting: false,
+          phaseEndsAt: null,
+          lastRoundResult: {
+            round: state.round,
+            exiledIds: [loser.id],
+            exiledNames: [loser.name],
+            wasTie: true,
+            reason: `Ничья в финальной дуэли (${pA.name} и ${pB.name}) — по полезности для бункера остаётся ${winner.name}, ${loser.name} изгнан.`,
+            voteDetails,
+          },
+        },
+        `⚔️ Ничья в финальной дуэли — бункер оставляет ${winner.name}, а ${loser.name} изгнан.`
+      );
+    }
     const tiedNames = atCutoff
       .map((id) => state.players.find((p) => p.id === id)?.name ?? '')
       .join(', ');
@@ -1663,6 +1795,7 @@ export function useSpecialCard(
         label: 'Трофей',
         value: stolenValue,
         revealed: true,
+        used: target.usedTraitAbilities.includes('gear'),
       };
       updatedPlayers = updatedPlayers.map((p) => {
         if (p.id === target.id) {
@@ -2185,6 +2318,7 @@ export function useSpecialCard(
           label: `Трофей Мастербола (${revealedBonus.label})`,
           value: revealedBonus.value,
           revealed: true,
+          used: Boolean(revealedBonus.used || target.usedBonusAbilities?.includes(revealedBonus.id)),
         };
         updatedPlayers = updatedPlayers.map((p) =>
           p.id === playerId
@@ -2202,7 +2336,8 @@ export function useSpecialCard(
     }
 
     case 'rare_candy': {
-      const evo = applyEvolution(player);
+      const actor = updatedPlayers.find((p) => p.id === playerId) ?? player;
+      const evo = applyEvolution(actor);
       updatedPlayers = updatedPlayers.map((p) => (p.id === playerId ? evo.player : p));
       logText = `${player.name} использовал «${card.title}»: ${evo.summary}`;
       break;
@@ -2254,6 +2389,7 @@ export function useSpecialCard(
             label: 'Трофей Команды R',
             value: stolenValue,
             revealed: true,
+            used: target.usedTraitAbilities.includes('pocket'),
           };
           return { ...p, bonusTraits: [...p.bonusTraits, trophy] };
         }
@@ -2660,13 +2796,13 @@ export function useBonusTraitAbility(
     return { state, error: 'Выбывший игрок не может применять способности.' };
   }
 
-  if (player.usedBonusAbilities?.includes(bonusId)) {
-    return { state, error: 'Способность этой бонусной карты уже использована.' };
-  }
-
   const bonus = player.bonusTraits.find((b) => b.id === bonusId);
   if (!bonus) {
     return { state, error: 'Дополнительное поле не найдено.' };
+  }
+
+  if (bonus.used || player.usedBonusAbilities?.includes(bonusId)) {
+    return { state, error: 'Способность этой бонусной карты уже использована.' };
   }
 
   const ability = getBonusTraitAbility(bonus.label, bonus.value);
@@ -2680,7 +2816,7 @@ export function useBonusTraitAbility(
           ...p,
           usedBonusAbilities: [...(p.usedBonusAbilities ?? []), bonusId],
           bonusTraits: p.bonusTraits.map((b) =>
-            b.id === bonusId ? { ...b, revealed: true } : b
+            b.id === bonusId ? { ...b, revealed: true, used: true } : b
           ),
         }
       : p
@@ -2896,6 +3032,7 @@ function executeAbilityEffect(
             label: 'Добыча с азарта',
             value: stolen,
             revealed: true,
+            used: target.usedTraitAbilities.includes('pocket'),
           };
           updatedPlayers = updatedPlayers.map((p) => {
             if (p.id === target.id) {
@@ -2947,6 +3084,7 @@ function executeAbilityEffect(
         label: 'Карманный трофей',
         value: stolenPocket,
         revealed: true,
+        used: target.usedTraitAbilities.includes('pocket'),
       };
       updatedPlayers = updatedPlayers.map((p) => {
         if (p.id === target.id) {
@@ -3204,11 +3342,65 @@ function executeAbilityEffect(
     }
   }
 
+function reconcileStateAfterPlayerEliminated(state: GameState): GameState {
+  if (state.phase === 'lobby' || state.phase === 'game_over') return state;
+
+  const aliveIds = new Set(state.players.filter((p) => p.alive).map((p) => p.id));
+  const cleanTransfers = (state.pendingTransfers ?? []).filter(
+    (o) => aliveIds.has(o.fromPlayerId) && aliveIds.has(o.toPlayerId)
+  );
+  let next: GameState = { ...state, pendingTransfers: cleanTransfers };
+
+  const capacity = next.bunker?.capacity ?? 1;
+  if (aliveIds.size <= capacity) {
+    return proceedAfterRoundResult({ ...next, phase: 'round_result' }, true);
+  }
+
+  if (next.phase === 'reveal') {
+    const curTurnId = next.turnOrder[next.currentTurnIndex];
+    const skippedBefore = next.turnOrder
+      .slice(0, next.currentTurnIndex)
+      .filter((id) => !aliveIds.has(id)).length;
+    const filteredOrder = next.turnOrder.filter((id) => aliveIds.has(id));
+    let nextIndex = Math.max(0, next.currentTurnIndex - skippedBefore);
+    if (curTurnId && aliveIds.has(curTurnId)) {
+      const idx = filteredOrder.indexOf(curTurnId);
+      if (idx >= 0) nextIndex = idx;
+    }
+    if (nextIndex >= filteredOrder.length) {
+      return startDiscussionPhase({ ...next, turnOrder: filteredOrder, currentTurnIndex: 0 });
+    }
+    next = {
+      ...next,
+      turnOrder: filteredOrder,
+      currentTurnIndex: nextIndex,
+    };
+  } else if (next.phase === 'voting') {
+    const cleanVotes: Record<string, string> = {};
+    for (const [voterId, targetId] of Object.entries(next.votes)) {
+      if (!aliveIds.has(voterId)) continue;
+      if (targetId !== SKIP_VOTE_ID && !aliveIds.has(targetId)) continue;
+      cleanVotes[voterId] = targetId;
+    }
+    const cleanTied = next.tiedCandidates.filter((id) => aliveIds.has(id));
+    next = { ...next, votes: cleanVotes, tiedCandidates: cleanTied };
+    const aliveVoters = next.players.filter((p) => p.alive && p.voteWeight > 0);
+    if (aliveVoters.length > 0 && Object.keys(cleanVotes).length >= aliveVoters.length) {
+      next = resolveVotes(next);
+    }
+  }
+
+  return next;
+}
+
   let next = addSystemChat(
     { ...state, players: updatedPlayers, bunker: updatedBunker },
     logText
   );
   next = checkLightKiraExposure(next, playerId);
+  if (ability.kind === 'death_note' || ability.kind === 'portal_escape') {
+    next = reconcileStateAfterPlayerEliminated(next);
+  }
   next = maybeAddBotChat(next, 'ability', { actorId: playerId });
   return { state: next };
 }
@@ -3350,6 +3542,57 @@ export function hostUpdateBonusTrait(
   );
 }
 
+function executeBonusTransfer(
+  state: GameState,
+  fromPlayerId: string,
+  bonusId: string,
+  toPlayerId: string,
+  acceptedByRecipient: boolean
+): { state: GameState; error?: string } {
+  const actor = state.players.find((p) => p.id === fromPlayerId && p.alive);
+  const target = state.players.find((p) => p.id === toPlayerId && p.alive);
+  if (!actor || !target) return { state, error: 'Игрок уже выбыл из игры.' };
+  const bonus = actor.bonusTraits.find((b) => b.id === bonusId);
+  if (!bonus) return { state, error: 'Предмет уже отсутствует у отправителя.' };
+
+  let combinedMsg: string | null = null;
+  const updatedPlayers = state.players.map((p) => {
+    if (p.id === fromPlayerId) {
+      return {
+        ...p,
+        bonusTraits: p.bonusTraits.filter((b) => b.id !== bonusId),
+      };
+    }
+    if (p.id === toPlayerId) {
+      const nextTarget: Player = {
+        ...p,
+        bonusTraits: [...p.bonusTraits, { ...bonus }],
+      };
+      const merged = combineMedallionIfReady(nextTarget);
+      if (merged.combined) {
+        combinedMsg = `🏅 ${target.name} собрал обе половинки медальона Древнего бога! Его здоровье теперь абсолютно и неуязвимо!`;
+      }
+      return merged.player;
+    }
+    return p;
+  });
+
+  let next = addSystemChat(
+    { ...state, players: updatedPlayers },
+    acceptedByRecipient
+      ? `🤝 ${target.name} принял предмет «${bonus.value}» от ${actor.name}.`
+      : `🤝 ${actor.name} передал предмет «${bonus.value}» игроку ${target.name}.`
+  );
+  if (combinedMsg) {
+    next = addSystemChat(next, combinedMsg);
+  }
+  return { state: next };
+}
+
+function isBadTransferJunk(value: string): boolean {
+  return /(проклят|гнил|одержим|паразит|шлак|труп крысы|долг|обуза|язва|зараз)/i.test(value);
+}
+
 export function transferBonusTrait(
   state: GameState,
   playerId: string,
@@ -3367,37 +3610,82 @@ export function transferBonusTrait(
 
   const bonus = actor.bonusTraits.find((b) => b.id === bonusId);
   if (!bonus) return { state, error: 'Предмет не найден.' };
-
-  let combinedMsg: string | null = null;
-  const updatedPlayers = state.players.map((p) => {
-    if (p.id === playerId) {
-      return {
-        ...p,
-        bonusTraits: p.bonusTraits.filter((b) => b.id !== bonusId),
-      };
-    }
-    if (p.id === targetPlayerId) {
-      const nextTarget: Player = {
-        ...p,
-        bonusTraits: [...p.bonusTraits, { ...bonus }],
-      };
-      const merged = combineMedallionIfReady(nextTarget);
-      if (merged.combined) {
-        combinedMsg = `🏅 ${target.name} собрал обе половинки медальона Древнего бога! Его здоровье теперь абсолютно и неуязвимо!`;
-      }
-      return merged.player;
-    }
-    return p;
-  });
-
-  let next = addSystemChat(
-    { ...state, players: updatedPlayers },
-    `🤝 ${actor.name} передал предмет «${bonus.value}» игроку ${target.name}.`
-  );
-  if (combinedMsg) {
-    next = addSystemChat(next, combinedMsg);
+  if (bonus.used || actor.usedBonusAbilities?.includes(bonusId)) {
+    return { state, error: 'Использованный трофей нельзя передать.' };
   }
-  return { state: next };
+
+  const existing = (state.pendingTransfers ?? []).find(
+    (o) => o.fromPlayerId === playerId && o.bonusId === bonusId
+  );
+  if (existing) {
+    return { state, error: 'Этот предмет уже предложен другому игроку и ждёт ответа.' };
+  }
+
+  if (target.isBot) {
+    if (isBadTransferJunk(bonus.value)) {
+      return {
+        state: addSystemChat(
+          state,
+          `🚫 ${target.name} отказался принимать сомнительный предмет «${bonus.value}» от ${actor.name}.`
+        ),
+      };
+    }
+    return executeBonusTransfer(state, playerId, bonusId, targetPlayerId, true);
+  }
+
+  const offer: PendingTransferOffer = {
+    id: `tr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    fromPlayerId: actor.id,
+    fromPlayerName: actor.name,
+    toPlayerId: target.id,
+    toPlayerName: target.name,
+    bonusId: bonus.id,
+    bonusLabel: bonus.label,
+    bonusValue: bonus.value,
+  };
+
+  return {
+    state: {
+      ...state,
+      pendingTransfers: [...(state.pendingTransfers ?? []), offer],
+    },
+  };
+}
+
+export function respondTransferBonus(
+  state: GameState,
+  playerId: string,
+  offerId: string,
+  accept: boolean
+): { state: GameState; error?: string } {
+  const pending = state.pendingTransfers ?? [];
+  const offer = pending.find((o) => o.id === offerId);
+  if (!offer) {
+    return { state, error: 'Предложение обмена уже неактуально.' };
+  }
+
+  const isRecipient = offer.toPlayerId === playerId;
+  const isSenderCancel = offer.fromPlayerId === playerId && !accept;
+  if (!isRecipient && !isSenderCancel) {
+    return { state, error: 'Вы не можете ответить на это предложение.' };
+  }
+
+  const remaining = pending.filter((o) => o.id !== offerId);
+  const cleanedState = { ...state, pendingTransfers: remaining };
+
+  if (!accept) {
+    if (isSenderCancel) {
+      return { state: cleanedState };
+    }
+    return {
+      state: addSystemChat(
+        cleanedState,
+        `🚫 ${offer.toPlayerName} отклонил передачу предмета от ${offer.fromPlayerName}.`
+      ),
+    };
+  }
+
+  return executeBonusTransfer(cleanedState, offer.fromPlayerId, offer.bonusId, offer.toPlayerId, true);
 }
 
 const DUNGEON_HELPERS: DungeonEngineHelpers = {
@@ -3551,6 +3839,9 @@ export function getPlayerView(state: GameState, viewerId: string): PlayerView {
     noSkipVoting: state.noSkipVoting,
     lastRoundResult: state.lastRoundResult,
     chat: state.chat,
+    pendingTransfers: (state.pendingTransfers ?? []).filter(
+      (o) => o.fromPlayerId === viewerId || o.toPlayerId === viewerId
+    ),
     dungeon: state.dungeon
       ? {
           ...state.dungeon,

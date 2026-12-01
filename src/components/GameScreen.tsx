@@ -58,6 +58,7 @@ interface GameScreenProps {
     targetCategory?: TraitCategory
   ) => void;
   onTransferBonusTrait?: (bonusId: string, targetPlayerId: string) => void;
+  onRespondTransferBonus?: (offerId: string, accept: boolean) => void;
   onDungeonCombatChoice?: (choice: DungeonCombatChoice) => void;
   onDungeonResolveCombat?: () => void;
   onDungeonVoteDistributor?: (targetPlayerId: string) => void;
@@ -227,6 +228,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   onUseTraitAbility,
   onUseBonusAbility,
   onTransferBonusTrait,
+  onRespondTransferBonus,
   onDungeonCombatChoice,
   onDungeonResolveCombat,
   onDungeonVoteDistributor,
@@ -584,7 +586,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {me.bonusTraits.map((bt) => {
                   const bonusAbility = getBonusTraitAbility(bt.label, bt.value);
-                  const bonusUsed = Boolean(me.usedBonusAbilities?.includes(bt.id));
+                  const bonusUsed = Boolean(bt.used || me.usedBonusAbilities?.includes(bt.id));
+                  const outgoingOffer = (view.pendingTransfers ?? []).find(
+                    (o) => o.fromPlayerId === me.id && o.bonusId === bt.id
+                  );
                   return (
                     <div
                       key={bt.id}
@@ -632,14 +637,32 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                       {(bonusAbility || onTransferBonusTrait) && me.alive && view.phase !== 'game_over' && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid var(--border)', paddingTop: 5 }}>
                           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}>
-                            {onTransferBonusTrait && view.players.some((pl) => pl.alive && pl.id !== me.id) && (
-                              <button
-                                className="btn btn-outline"
-                                style={{ padding: '4px 9px', fontSize: 11 }}
-                                onClick={() => setTransferBonusId(transferBonusId === bt.id ? null : bt.id)}
-                              >
-                                🤝 Передать
-                              </button>
+                            {onTransferBonusTrait && !bonusUsed && view.players.some((pl) => pl.alive && pl.id !== me.id) && (
+                              outgoingOffer ? (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                  <span className="badge badge-amber" style={{ fontSize: 11 }}>
+                                    Ждёт ответа ({outgoingOffer.toPlayerName})
+                                  </span>
+                                  {onRespondTransferBonus && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-outline"
+                                      style={{ padding: '3px 8px', fontSize: 11 }}
+                                      onClick={() => onRespondTransferBonus(outgoingOffer.id, false)}
+                                    >
+                                      Отменить
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
+                                <button
+                                  className="btn btn-outline"
+                                  style={{ padding: '4px 9px', fontSize: 11 }}
+                                  onClick={() => setTransferBonusId(transferBonusId === bt.id ? null : bt.id)}
+                                >
+                                  🤝 Передать
+                                </button>
+                              )
                             )}
                             {bonusAbility && onUseBonusAbility && (bonusUsed ? (
                               <span className="badge" style={{ fontSize: 11 }}>Способность использована</span>
@@ -1203,6 +1226,53 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             ⚡ {latestSystemEvent}
           </div>
         )}
+
+        {/* Incoming Item Transfer Confirmation Banners */}
+        {me?.alive &&
+          onRespondTransferBonus &&
+          (view.pendingTransfers ?? [])
+            .filter((o) => o.toPlayerId === me.id)
+            .map((offer) => (
+              <div
+                key={offer.id}
+                className="card"
+                style={{
+                  borderColor: 'rgba(245, 158, 11, 0.5)',
+                  background: 'rgba(245, 158, 11, 0.1)',
+                  padding: '10px 14px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 10,
+                }}
+              >
+                <div style={{ fontSize: 13.5, lineHeight: 1.4 }}>
+                  🤝 <strong>{offer.fromPlayerName}</strong> хочет передать вам предмет:{' '}
+                  <strong style={{ color: 'var(--amber)' }}>
+                    {offer.bonusLabel}: {offer.bonusValue}
+                  </strong>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    style={{ padding: '6px 12px', fontSize: 12.5 }}
+                    onClick={() => onRespondTransferBonus(offer.id, false)}
+                  >
+                    Отклонить
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ padding: '6px 12px', fontSize: 12.5 }}
+                    onClick={() => onRespondTransferBonus(offer.id, true)}
+                  >
+                    Принять
+                  </button>
+                </div>
+              </div>
+            ))}
 
         {view.phase === 'discussion' &&
           view.dungeon &&

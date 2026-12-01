@@ -1,4 +1,5 @@
 import type { ComboGameState } from './combo/comboTypes';
+import type { SpyGameState, SpyPlayerView, SpySettings } from './spy/spyTypes';
 
 export type TraitCategory =
   | 'profession'
@@ -50,6 +51,7 @@ export interface BonusTrait {
   label: string;
   value: string;
   revealed: boolean;
+  used?: boolean;
 }
 
 export type TraitAbilityKind =
@@ -305,11 +307,12 @@ export interface CustomFieldDef {
 
 export type AdultIntensity = 'mixed' | 'high' | 'only';
 
-export type GameMode = 'classic' | 'combo';
+export type GameMode = 'classic' | 'combo' | 'spy';
 
 export interface GameSettings {
   gameMode?: GameMode;
   comboRounds?: number;
+  spySettings?: SpySettings;
   packs: PackId[];
   enableAdultContent: boolean;
   adultIntensity?: AdultIntensity;
@@ -389,6 +392,17 @@ export interface DungeonState {
   resolvedLootNotes: string[];
 }
 
+export interface PendingTransferOffer {
+  id: string;
+  fromPlayerId: string;
+  fromPlayerName: string;
+  toPlayerId: string;
+  toPlayerName: string;
+  bonusId: string;
+  bonusLabel: string;
+  bonusValue: string;
+}
+
 export interface GameState {
   roomCode: string;
   phase: GamePhase;
@@ -409,6 +423,7 @@ export interface GameState {
   lastRoundResult: RoundResult | null;
   chat: ChatMessage[];
   dungeon?: DungeonState | null;
+  pendingTransfers?: PendingTransferOffer[];
   botChatMeta?: {
     round: number;
     countThisRound: number;
@@ -436,6 +451,7 @@ export interface PlayerView {
   lastRoundResult: RoundResult | null;
   chat: ChatMessage[];
   dungeon?: DungeonState | null;
+  pendingTransfers?: PendingTransferOffer[];
   botChatMeta?: {
     round: number;
     countThisRound: number;
@@ -470,6 +486,11 @@ export type ClientAction =
       bonusId: string;
       targetPlayerId: string;
     }
+  | {
+      type: 'RESPOND_TRANSFER_BONUS';
+      offerId: string;
+      accept: boolean;
+    }
   | { type: 'DUNGEON_COMBAT_CHOICE'; choice: DungeonCombatChoice }
   | { type: 'DUNGEON_RESOLVE_COMBAT' }
   | { type: 'DUNGEON_VOTE_DISTRIBUTOR'; targetPlayerId: string }
@@ -488,10 +509,22 @@ export type ClientAction =
       newCategory?: TraitCategory;
     }
   | { type: 'COMBO_READY' }
-  | { type: 'COMBO_VOTE'; likeTargetId?: string; hateTargetId?: string };
+  | { type: 'COMBO_VOTE'; likeTargetId?: string; hateTargetId?: string }
+  | { type: 'SPY_CLUE'; text?: string }
+  | { type: 'SPY_READY_VOTE' }
+  | { type: 'SPY_START_VOTING' }
+  | { type: 'SPY_VOTE'; targetPlayerId: string }
+  | { type: 'SPY_GUESS'; guess: string; isEarly?: boolean };
 
 export type HostPacket =
   | { type: 'STATE_SYNC'; view: PlayerView }
   | { type: 'COMBO_STATE_SYNC'; comboState: ComboGameState }
+  | { type: 'SPY_STATE_SYNC'; spyView: SpyPlayerView }
+  | {
+      type: 'HOST_BACKUP';
+      state: GameState;
+      comboState?: ComboGameState | null;
+      spyState?: SpyGameState | null;
+    }
   | { type: 'ERROR'; message: string }
   | { type: 'PING' };

@@ -3,6 +3,20 @@ import { ComboGameScreen } from './components/ComboGameScreen';
 import { HomeScreen } from './components/HomeScreen';
 import { LobbyScreen } from './components/LobbyScreen';
 import { GameScreen } from './components/GameScreen';
+import { SpyGameScreen } from './components/SpyGameScreen';
+import {
+  addSpyPlayer,
+  castSpyVote,
+  createSpyInitialState,
+  getSpyPlayerView,
+  runSpyBotTurn,
+  startSpyGame,
+  startSpyVoting,
+  submitSpyClue,
+  submitSpyGuess,
+  toggleSpyReadyToVote,
+} from './game/spy/spyEngine';
+import type { SpyGameState, SpyPlayerView } from './game/spy/spyTypes';
 import {
   addComboPlayer,
   castComboVote,
@@ -35,9 +49,12 @@ import {
   hostRerollPlayerTrait,
   hostUpdateBonusTrait,
   hostUpdatePlayerTrait,
+  pickNextHostCandidate,
   proceedAfterRoundResult,
+  promoteNextHost,
   removeBotPlayer,
   resolveVotes,
+  respondTransferBonus,
   revealBonusTrait,
   revealTrait,
   runBotTurn,
@@ -83,15 +100,33 @@ export function App() {
   const [isOfflineHost, setIsOfflineHost] = useState(false);
   const [view, setView] = useState<PlayerView | null>(null);
   const [comboState, setComboState] = useState<ComboGameState | null>(null);
+  const [spyView, setSpyView] = useState<SpyPlayerView | null>(null);
   const [statusText, setStatusText] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const hostStateRef = useRef<GameState | null>(null);
   const comboStateRef = useRef<ComboGameState | null>(null);
+  const spyStateRef = useRef<SpyGameState | null>(null);
+  const backupStateRef = useRef<GameState | null>(null);
+  const backupComboRef = useRef<ComboGameState | null>(null);
+  const backupSpyRef = useRef<SpyGameState | null>(null);
+  const viewRef = useRef<PlayerView | null>(null);
+  const playerNameRef = useRef<string>(savedName);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleHostActionRef = useRef<(senderId: string, action: ClientAction) => void>(() => {});
   const hostPeerRef = useRef<IHostPeerSession | null>(null);
   const clientPeerRef = useRef<IClientPeerSession | null>(null);
   const prevClassicPhaseRef = useRef<string | null>(null);
   const prevComboPhaseRef = useRef<string | null>(null);
+  const prevSpyPhaseRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
+
+  useEffect(() => {
+    playerNameRef.current = savedName;
+  }, [savedName]);
 
   useEffect(() => {
     const curPhase = view?.phase ?? null;
@@ -109,6 +144,14 @@ export function App() {
     prevComboPhaseRef.current = curPhase;
   }, [comboState?.phase]);
 
+  useEffect(() => {
+    const curPhase = spyView?.phase ?? null;
+    if (prevSpyPhaseRef.current !== curPhase && curPhase && curPhase !== 'lobby') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+    prevSpyPhaseRef.current = curPhase;
+  }, [spyView?.phase]);
+
   const initialRoomCode =
     new URLSearchParams(window.location.search).get('room')?.toUpperCase() || '';
 
@@ -118,12 +161,21 @@ export function App() {
       setView(getPlayerView(nextState, playerId));
       const hostPeer = hostPeerRef.current;
       if (hostPeer) {
+        const backupId = pickNextHostCandidate(nextState.players, playerId);
         for (const p of nextState.players) {
           if (p.id !== playerId && p.connected) {
             hostPeer.sendToPlayer(p.id, {
               type: 'STATE_SYNC',
               view: getPlayerView(nextState, p.id),
             });
+            if (p.id === backupId) {
+              hostPeer.sendToPlayer(p.id, {
+                type: 'HOST_BACKUP',
+                state: nextState,
+                comboState: comboStateRef.current,
+                spyState: spyStateRef.current,
+              });
+            }
           }
         }
       }
@@ -137,16 +189,54 @@ export function App() {
     const hostPeer = hostPeerRef.current;
     const lobbyPlayers = hostStateRef.current?.players ?? [];
     if (hostPeer) {
+      const backupId = pickNextHostCandidate(lobbyPlayers, playerId);
       for (const p of lobbyPlayers) {
         if (p.id !== playerId && p.connected) {
           hostPeer.sendToPlayer(p.id, {
             type: 'COMBO_STATE_SYNC',
             comboState: nextCombo,
           });
+          if (p.id === backupId && hostStateRef.current) {
+            hostPeer.sendToPlayer(p.id, {
+              type: 'HOST_BACKUP',
+              state: hostStateRef.current,
+              comboState: nextCombo,
+              spyState: spyStateRef.current,
+            });
+          }
         }
       }
     }
   }, [playerId]);
+
+  const syncAllSpyViews = useCallback(
+    (nextSpy: SpyGameState | null) => {
+      spyStateRef.current = nextSpy;
+      setSpyView(nextSpy ? getSpyPlayerView(nextSpy, playerId) : null);
+      const hostPeer = hostPeerRef.current;
+      const lobbyPlayers = hostStateRef.current?.players ?? [];
+      if (hostPeer && nextSpy) {
+        const backupId = pickNextHostCandidate(lobbyPlayers, playerId);
+        for (const p of lobbyPlayers) {
+          if (p.id !== playerId && p.connected) {
+            hostPeer.sendToPlayer(p.id, {
+              type: 'SPY_STATE_SYNC',
+              spyView: getSpyPlayerView(nextSpy, p.id),
+            });
+            if (p.id === backupId && hostStateRef.current) {
+              hostPeer.sendToPlayer(p.id, {
+                type: 'HOST_BACKUP',
+                state: hostStateRef.current,
+                comboState: comboStateRef.current,
+                spyState: nextSpy,
+              });
+            }
+          }
+        }
+      }
+    },
+    [playerId]
+  );
 
   const handleHostAction = useCallback(
     (senderId: string, action: ClientAction) => {
@@ -236,6 +326,16 @@ export function App() {
         }
         case 'TRANSFER_BONUS_TRAIT': {
           const res = transferBonusTrait(current, senderId, action.bonusId, action.targetPlayerId);
+          if (res.error) {
+            if (senderId === playerId) setErrorText(res.error);
+            else hostPeerRef.current?.sendToPlayer(senderId, { type: 'ERROR', message: res.error });
+            return;
+          }
+          syncAllViews(res.state);
+          break;
+        }
+        case 'RESPOND_TRANSFER_BONUS': {
+          const res = respondTransferBonus(current, senderId, action.offerId, action.accept);
           if (res.error) {
             if (senderId === playerId) setErrorText(res.error);
             else hostPeerRef.current?.sendToPlayer(senderId, { type: 'ERROR', message: res.error });
@@ -389,28 +489,101 @@ export function App() {
           syncAllComboViews(res.state);
           break;
         }
+        case 'SPY_CLUE': {
+          const curSpy = spyStateRef.current;
+          if (!curSpy) return;
+          const res = submitSpyClue(curSpy, senderId, action.text);
+          if (res.error) {
+            if (senderId === playerId) setErrorText(res.error);
+            else hostPeerRef.current?.sendToPlayer(senderId, { type: 'ERROR', message: res.error });
+            return;
+          }
+          syncAllSpyViews(res.state);
+          break;
+        }
+        case 'SPY_READY_VOTE': {
+          const curSpy = spyStateRef.current;
+          if (!curSpy) return;
+          const res = toggleSpyReadyToVote(curSpy, senderId);
+          if (res.error) {
+            if (senderId === playerId) setErrorText(res.error);
+            else hostPeerRef.current?.sendToPlayer(senderId, { type: 'ERROR', message: res.error });
+            return;
+          }
+          syncAllSpyViews(res.state);
+          break;
+        }
+        case 'SPY_START_VOTING': {
+          const curSpy = spyStateRef.current;
+          if (!curSpy) return;
+          const res = startSpyVoting(curSpy, senderId);
+          if (res.error) {
+            if (senderId === playerId) setErrorText(res.error);
+            else hostPeerRef.current?.sendToPlayer(senderId, { type: 'ERROR', message: res.error });
+            return;
+          }
+          syncAllSpyViews(res.state);
+          break;
+        }
+        case 'SPY_VOTE': {
+          const curSpy = spyStateRef.current;
+          if (!curSpy) return;
+          const res = castSpyVote(curSpy, senderId, action.targetPlayerId);
+          if (res.error) {
+            if (senderId === playerId) setErrorText(res.error);
+            else hostPeerRef.current?.sendToPlayer(senderId, { type: 'ERROR', message: res.error });
+            return;
+          }
+          syncAllSpyViews(res.state);
+          break;
+        }
+        case 'SPY_GUESS': {
+          const curSpy = spyStateRef.current;
+          if (!curSpy) return;
+          const res = submitSpyGuess(curSpy, senderId, action.guess, Boolean(action.isEarly));
+          if (res.error) {
+            if (senderId === playerId) setErrorText(res.error);
+            else hostPeerRef.current?.sendToPlayer(senderId, { type: 'ERROR', message: res.error });
+            return;
+          }
+          syncAllSpyViews(res.state);
+          break;
+        }
       }
     },
-    [playerId, syncAllComboViews, syncAllViews]
+    [playerId, syncAllComboViews, syncAllSpyViews, syncAllViews]
   );
 
   const handleLeave = useCallback(() => {
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
     hostPeerRef.current?.destroy();
     hostPeerRef.current = null;
     clientPeerRef.current?.destroy();
     clientPeerRef.current = null;
     hostStateRef.current = null;
     comboStateRef.current = null;
+    spyStateRef.current = null;
+    backupStateRef.current = null;
+    backupComboRef.current = null;
+    backupSpyRef.current = null;
+    viewRef.current = null;
     setIsHost(false);
     setIsOfflineHost(false);
     setView(null);
     setComboState(null);
+    setSpyView(null);
     setStatusText(null);
     setErrorText(null);
   }, []);
 
   useEffect(() => {
     return () => {
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+      }
       hostPeerRef.current?.destroy();
       clientPeerRef.current?.destroy();
     };
@@ -465,23 +638,61 @@ export function App() {
     return () => clearTimeout(timer);
   }, [isHost, comboState, syncAllComboViews]);
 
-  const createRoom = (name: string) => {
-    localStorage.setItem('bunker_p2p_name', name);
-    setSavedName(name);
-    setErrorText(null);
-    setStatusText('Создание комнаты…');
+  useEffect(() => {
+    if (!isHost || !spyStateRef.current || !spyView) return;
+    if (spyView.phase !== 'clues' && spyView.phase !== 'voting' && spyView.phase !== 'spy_guess') return;
+    const curSpy = spyStateRef.current;
+    const hasPendingBot =
+      curSpy.phase === 'clues'
+        ? Boolean(curSpy.players.find((p) => p.id === curSpy.turnOrder[curSpy.currentTurnIndex] && p.isBot && p.alive))
+        : curSpy.phase === 'voting'
+          ? curSpy.players.some((p) => p.isBot && p.alive && curSpy.votes[p.id] === undefined)
+          : Boolean(curSpy.caughtSpyId && curSpy.players.find((p) => p.id === curSpy.caughtSpyId && p.isBot));
+    if (!hasPendingBot) return;
 
-    const code = generateRoomCode();
-    const initial = createInitialState(code, playerId, name);
-    hostStateRef.current = initial;
+    const timer = setTimeout(() => {
+      if (!spyStateRef.current) return;
+      const res = runSpyBotTurn(spyStateRef.current);
+      if (res.acted) {
+        syncAllSpyViews(res.state);
+      }
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [isHost, spyView, syncAllSpyViews]);
+
+  handleHostActionRef.current = handleHostAction;
+
+  const startHostingSession = (
+    code: string,
+    initialState: GameState,
+    initialCombo: ComboGameState | null,
+    initialSpy: SpyGameState | null,
+    clearStatusOnReady: boolean
+  ) => {
+    hostPeerRef.current?.destroy();
+    hostStateRef.current = initialState;
+    comboStateRef.current = initialCombo;
+    spyStateRef.current = initialSpy;
     setIsHost(true);
+    setView(getPlayerView(initialState, playerId));
+    if (initialCombo) {
+      setComboState(initialCombo);
+    }
+    if (initialSpy) {
+      setSpyView(getSpyPlayerView(initialSpy, playerId));
+    }
 
     hostPeerRef.current = new HostPeerSession(code, signaling, {
       onReady: () => {
-        setStatusText(null);
-        setView(getPlayerView(hostStateRef.current!, playerId));
+        if (clearStatusOnReady) setStatusText(null);
+        if (hostStateRef.current) {
+          syncAllViews(hostStateRef.current);
+        }
+        if (spyStateRef.current) {
+          syncAllSpyViews(spyStateRef.current);
+        }
       },
-      onClientAction: (senderId, action) => handleHostAction(senderId, action),
+      onClientAction: (senderId, action) => handleHostActionRef.current(senderId, action),
       onClientDisconnect: (disconnectedId) => {
         if (hostStateRef.current) {
           syncAllViews(disconnectPlayer(hostStateRef.current, disconnectedId));
@@ -494,13 +705,29 @@ export function App() {
     });
   };
 
+  const createRoom = (name: string) => {
+    localStorage.setItem('bunker_p2p_name', name);
+    setSavedName(name);
+    setErrorText(null);
+    setStatusText('Создание комнаты…');
+
+    const code = generateRoomCode();
+    const initial = createInitialState(code, playerId, name);
+    startHostingSession(code, initial, null, null, true);
+  };
+
   const joinRoom = (name: string, roomCode: string) => {
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
     localStorage.setItem('bunker_p2p_name', name);
     setSavedName(name);
     setErrorText(null);
     setStatusText(`Подключение к комнате ${roomCode}…`);
     setIsHost(false);
 
+    clientPeerRef.current?.destroy();
     clientPeerRef.current = new ClientPeerSession(roomCode, playerId, name, signaling, {
       onConnected: () => {
         setStatusText('Соединение установлено, ждём данные…');
@@ -518,10 +745,52 @@ export function App() {
         } else if (packet.type === 'COMBO_STATE_SYNC') {
           setErrorText(null);
           setComboState(packet.comboState);
+        } else if (packet.type === 'SPY_STATE_SYNC') {
+          setErrorText(null);
+          setSpyView(packet.spyView);
+        } else if (packet.type === 'HOST_BACKUP') {
+          backupStateRef.current = packet.state;
+          backupComboRef.current = packet.comboState ?? null;
+          backupSpyRef.current = packet.spyState ?? null;
         }
       },
       onDisconnected: () => {
-        setErrorText('Соединение с хостом потеряно.');
+        const curView = viewRef.current;
+        if (!curView) {
+          setErrorText('Соединение с хостом потеряно.');
+          return;
+        }
+        const oldHost = curView.players.find((p) => p.isHost);
+        const nextHostId = pickNextHostCandidate(curView.players, oldHost?.id);
+        if (!nextHostId) {
+          setErrorText('Соединение с хостом потеряно.');
+          return;
+        }
+
+        if (nextHostId === playerId && backupStateRef.current) {
+          clientPeerRef.current?.destroy();
+          clientPeerRef.current = null;
+          const promoted = promoteNextHost(backupStateRef.current, playerId);
+          const restoredCombo = backupComboRef.current;
+          const restoredSpy = backupSpyRef.current
+            ? { ...backupSpyRef.current, hostId: playerId }
+            : null;
+          backupStateRef.current = null;
+          backupComboRef.current = null;
+          backupSpyRef.current = null;
+          setErrorText(null);
+          setStatusText(null);
+          startHostingSession(curView.roomCode, promoted, restoredCombo, restoredSpy, false);
+          return;
+        }
+
+        const nextHost = curView.players.find((p) => p.id === nextHostId);
+        setErrorText(null);
+        setStatusText(`Хост отключился. Переподключение к ${nextHost?.name ?? 'новому хосту'}…`);
+        reconnectTimerRef.current = setTimeout(() => {
+          reconnectTimerRef.current = null;
+          joinRoom(playerNameRef.current || name, curView.roomCode);
+        }, 1600);
       },
       onError: (msg) => {
         setStatusText(null);
@@ -576,6 +845,9 @@ export function App() {
         } else if (packet.type === 'COMBO_STATE_SYNC') {
           setErrorText(null);
           setComboState(packet.comboState);
+        } else if (packet.type === 'SPY_STATE_SYNC') {
+          setErrorText(null);
+          setSpyView(packet.spyView);
         }
       },
       onDisconnected: () => {
@@ -664,6 +936,36 @@ export function App() {
     );
   }
 
+  if (spyView && spyView.phase !== 'lobby') {
+    return (
+      <SpyGameScreen
+        view={spyView}
+        isHost={isHost}
+        errorText={errorText}
+        onSubmitClue={(text) => dispatchAction({ type: 'SPY_CLUE', text })}
+        onToggleReadyToVote={() => dispatchAction({ type: 'SPY_READY_VOTE' })}
+        onHostStartVoting={() => dispatchAction({ type: 'SPY_START_VOTING' })}
+        onCastVote={(targetPlayerId) => dispatchAction({ type: 'SPY_VOTE', targetPlayerId })}
+        onSubmitGuess={(guess, isEarly) =>
+          dispatchAction({ type: 'SPY_GUESS', guess, isEarly })
+        }
+        onHostPlayAgain={() => {
+          if (spyStateRef.current) {
+            const res = startSpyGame(spyStateRef.current);
+            if (res.error) setErrorText(res.error);
+            else syncAllSpyViews(res.state);
+          }
+        }}
+        onHostBackToLobby={() => {
+          if (spyStateRef.current) {
+            syncAllSpyViews({ ...spyStateRef.current, phase: 'lobby' });
+          }
+        }}
+        onLeave={handleLeave}
+      />
+    );
+  }
+
   if (comboState && comboState.phase !== 'lobby') {
     return (
       <ComboGameScreen
@@ -744,6 +1046,21 @@ export function App() {
         onStartGame={() => {
           const cur = hostStateRef.current;
           if (!cur) return;
+          if ((cur.settings.gameMode ?? 'classic') === 'spy') {
+            let nextSpy = createSpyInitialState(
+              cur.roomCode,
+              cur.players[0]?.id ?? playerId,
+              cur.players[0]?.name ?? 'Хост',
+              cur.settings.spySettings
+            );
+            for (const p of cur.players.slice(1)) {
+              nextSpy = addSpyPlayer(nextSpy, p.id, p.name, Boolean(p.isBot)).state;
+            }
+            const started = startSpyGame(nextSpy);
+            if (started.error) setErrorText(started.error);
+            else syncAllSpyViews(started.state);
+            return;
+          }
           if ((cur.settings.gameMode ?? 'classic') === 'combo') {
             let nextCombo = createComboInitialState(
               cur.roomCode,
@@ -795,6 +1112,9 @@ export function App() {
       }
       onTransferBonusTrait={(bonusId, targetPlayerId) =>
         dispatchAction({ type: 'TRANSFER_BONUS_TRAIT', bonusId, targetPlayerId })
+      }
+      onRespondTransferBonus={(offerId, accept) =>
+        dispatchAction({ type: 'RESPOND_TRANSFER_BONUS', offerId, accept })
       }
       onDungeonCombatChoice={(choice) =>
         dispatchAction({ type: 'DUNGEON_COMBAT_CHOICE', choice })
