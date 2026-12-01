@@ -486,6 +486,9 @@ export function formatRolledTrait(category: TraitCategory, rawValue: string): st
   }
 
   if (category === 'health' && !isHealthyStatus(rawValue)) {
+    if (/\[(Лёгкая|Средняя|Тяжёлая)\s+стадия\]/i.test(rawValue)) {
+      return rawValue;
+    }
     const stage = DISEASE_STAGES[randInt(0, DISEASE_STAGES.length - 1)];
     return `${rawValue} [${stage}]`;
   }
