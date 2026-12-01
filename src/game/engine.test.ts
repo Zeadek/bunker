@@ -16,6 +16,7 @@ import {
   computeKicksSchedule,
   createInitialState,
   evaluateBunkerSurvival,
+  formatRolledTrait,
   getPlayerView,
   hostRerollPlayerTrait,
   hostUpdatePlayerTrait,
@@ -686,6 +687,16 @@ describe('Bunker game engine', () => {
     const pokeMerged = mergePacks(['pokemon'], false);
     expect(pokeMerged.bonusFields?.some((bf) => bf.id === 'pokemon_partner')).toBe(true);
     expect(pokeMerged.catastrophes.length).toBeGreaterThanOrEqual(6);
+
+    expect(
+      formatRolledTrait('biology', 'Женщина, 24 года, выжила в Прехевиле (плодовитая)')
+    ).toBe('Женщина, 24 года, выжила в Прехевиле (плодовитая)');
+    expect(
+      formatRolledTrait('biology', 'Мужчина, 31 год, бывший чемпион двора (плодовитый)')
+    ).toBe('Мужчина, 31 год, бывший чемпион двора (плодовитый)');
+    expect(
+      formatRolledTrait('health', 'Истощение и голодный обморок [Лёгкая стадия]')
+    ).toBe('Истощение и голодный обморок [Лёгкая стадия]');
 
     const fhMerged = mergePacks(['fear_hunger'], true, 'only');
     expect(fhMerged.bonusFields?.some((bf) => bf.id === 'fh_god_mark')).toBe(true);

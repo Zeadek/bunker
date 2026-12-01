@@ -469,7 +469,7 @@ export function formatRolledTrait(category: TraitCategory, rawValue: string): st
 
   if (category === 'biology') {
     const lower = rawValue.toLowerCase();
-    const hasAge = /\d+\s*(лет|год|года)\b/i.test(rawValue);
+    const hasAge = /\d+\s*(лет|года|год)(?=$|[\s,.;:!?)])/i.test(rawValue);
     const hasFertility = /(плодовит|бесплод|беременна)/i.test(lower);
     if (hasAge && hasFertility) {
       return rawValue;
