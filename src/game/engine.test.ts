@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+﻿import { describe, expect, it } from 'vitest';
 import {
   ALL_PACKS,
   EXPERTISE_LEVELS,
@@ -353,7 +353,6 @@ describe('Bunker game engine', () => {
         title: 'Ядерная зима',
         description: 'Радиация и мороз на поверхности.',
         duration: '3 года',
-        survivalRate: '12%',
       },
       bunker: {
         title: 'Советский объект ГО-42',
@@ -935,5 +934,95 @@ describe('Bunker game engine', () => {
     expect(lastMsg).not.toContain('Гангрена');
     expect(lastMsg).not.toContain('Тяжёлая стадия');
     expect(lastMsg).toContain('состояние здоровья скрыто');
+  });
+
+  it('supports space pack, 4 content layers (absurd/absurdAdult/testCards), and custom trait ranges', () => {
+    expect(ALL_PACKS.space).toBeDefined();
+
+    const baseOnly = mergePacks(['classic'], false, 'mixed', false, false);
+    const withAbsurd = mergePacks(['classic'], false, 'mixed', true, false);
+    const withAbsurdAdult = mergePacks(['classic'], true, 'mixed', true, false);
+    const withTests = mergePacks(['classic'], false, 'mixed', false, true);
+
+    expect(withAbsurd.catastrophes.length).toBeGreaterThan(baseOnly.catastrophes.length);
+    expect(withAbsurdAdult.catastrophes.length).toBeGreaterThan(withAbsurd.catastrophes.length);
+    expect(withTests.traits.profession.some((p) => p.includes('10 000 часов в КС'))).toBe(true);
+
+    const noTestSpecials = getSpecialCardPool(false, 'mixed', ['classic'], false, false).map((s) => s.type);
+    const withTestSpecials = getSpecialCardPool(false, 'mixed', ['classic'], false, true).map((s) => s.type);
+    expect(noTestSpecials).not.toContain('uno_reverse');
+    expect(withTestSpecials).toContain('uno_reverse');
+    expect(withTestSpecials).toContain('drag_on_exile');
+
+    const rolledProf = formatRolledTrait('profession', 'Кибер-котлета [стаж: 10 000 часов в КС]');
+    expect(rolledProf).toBe('Кибер-котлета (10 000 часов в КС)');
+
+    const rolledBio = formatRolledTrait('biology', 'Эльфийка [190-650 лет]');
+    const ageNum = Number(rolledBio.match(/(\d+)/)?.[1]);
+    expect(ageNum).toBeGreaterThanOrEqual(190);
+    expect(ageNum).toBeLessThanOrEqual(650);
+    expect(rolledBio.toLowerCase()).toMatch(/(плодовит|бесплод|беременна)/);
+
+    const rolledPhys = formatRolledTrait('physiology', 'Пузан-дворф [145-152 см]');
+    const hNum = Number(rolledPhys.match(/(\d+)\s*см/)?.[1]);
+    expect(hNum).toBeGreaterThanOrEqual(145);
+    expect(hNum).toBeLessThanOrEqual(152);
+  });
+
+  it('handles experimental special cards: drag_on_exile, triple_flip, uno_reverse, and dump_ballast', () => {
+    let state = createInitialState('TEST1', 'p1', 'Игрок 1');
+    state = addOrReconnectPlayer(state, 'p2', 'Игрок 2').state;
+    state = addOrReconnectPlayer(state, 'p3', 'Игрок 3').state;
+    state = {
+      ...state,
+      settings: {
+        ...state.settings,
+        packs: ['space'],
+        enableTestCards: true,
+      },
+    };
+    state = startGame(state).state;
+
+    state = {
+      ...state,
+      phase: 'voting',
+      round: 2,
+      kicksPerRound: [0, 1, 1],
+      players: state.players.map((p) => {
+        if (p.id === 'p1') {
+          return {
+            ...p,
+            specialCards: [createSpecialCard('drag_on_exile', 'sc-drag')],
+          };
+        }
+        if (p.id === 'p2') {
+          return {
+            ...p,
+            specialCards: [
+              createSpecialCard('uno_reverse', 'sc-uno'),
+              createSpecialCard('dump_ballast', 'sc-bal'),
+            ],
+          };
+        }
+        return {
+          ...p,
+          specialCards: [createSpecialCard('triple_flip', 'sc-flip')],
+        };
+      }),
+    };
+
+    // p1 grabs p3 on exile, then p3 escapes with triple_flip
+    const dragRes = useSpecialCard(state, 'p1', 'sc-drag', 'p3');
+    expect(dragRes.error).toBeUndefined();
+    const flipRes = useSpecialCard(dragRes.state, 'p3', 'sc-flip');
+    expect(flipRes.state.players.find((p) => p.id === 'p3')?.hasImmunity).toBe(true);
+    expect(flipRes.state.players.find((p) => p.id === 'p1')?.dragTargetId).toBeUndefined();
+
+    // p2 dumps ballast on p3 and UNO-reverses p1
+    const balRes = useSpecialCard(flipRes.state, 'p2', 'sc-bal', 'p3');
+    expect(balRes.state.players.find((p) => p.id === 'p3')?.bonusTraits.some((b) => b.label === 'Подброшенный балласт')).toBe(true);
+    const unoRes = useSpecialCard(balRes.state, 'p2', 'sc-uno', 'p1');
+    expect(unoRes.state.players.find((p) => p.id === 'p2')?.hasImmunity).toBe(true);
+    expect(unoRes.state.players.find((p) => p.id === 'p1')?.voteWeight).toBe(0);
   });
 });

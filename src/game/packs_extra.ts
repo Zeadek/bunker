@@ -1,4 +1,4 @@
-import { PackContentBlock } from './types';
+﻿import { PackContentBlock } from './types';
 
 /**
  * Дополнительные (не 18+) карты для классического и фэнтезийного наборов
@@ -12,7 +12,6 @@ export const CLASSIC_EXTRA_CONTENT: PackContentBlock = {
       description:
         'Неудачный стимулятор продуктивности превратил население городов в агрессивных трудоголиков-каннибалов. Снаружи бегают толпы в костюмах с дыроколами и степлерами.',
       duration: '2 года',
-      survivalRate: '16%',
     },
     {
       id: 'meat_rain',
@@ -20,7 +19,6 @@ export const CLASSIC_EXTRA_CONTENT: PackContentBlock = {
       description:
         'Неизвестный атмосферный эксперимент заставил облака сбрасывать кислотный ил и агрессивных паразитических пиявок. Выход без химзащиты смертелен.',
       duration: '3 года',
-      survivalRate: '13%',
     },
     {
       id: 'magnetic_collapse',
@@ -28,7 +26,6 @@ export const CLASSIC_EXTRA_CONTENT: PackContentBlock = {
       description:
         'Компасы сошли с ума, спутники рухнули на города, а стаи перелётных птиц и диких зверей впали в бешенство и нападают на всё, что шевелится.',
       duration: '2.5 года',
-      survivalRate: '17%',
     },
     {
       id: 'blood_mosquitos',
@@ -36,7 +33,6 @@ export const CLASSIC_EXTRA_CONTENT: PackContentBlock = {
       description:
         'Генно-модифицированные комары размером со стрекозу высасывают человека за пару минут и разносят лихорадку, от которой сворачивается кровь.',
       duration: '2 года',
-      survivalRate: '14%',
     },
   ],
   bunkerFeatures: [
@@ -228,7 +224,6 @@ export const FANTASY_EXTRA_CONTENT: PackContentBlock = {
       description:
         'Луна налилась кровью, и все хищники, гоблины и мертвецы на поверхности впали в кровавое бешенство. Снаружи слышны лишь вой и хруст костей.',
       duration: '3 года',
-      survivalRate: '10%',
     },
     {
       id: 'mimic_plague',
@@ -236,7 +231,6 @@ export const FANTASY_EXTRA_CONTENT: PackContentBlock = {
       description:
         'Проклятая порода чудовищ размножилась по всей земле: теперь любой сундук, стул или дверь на поверхности может сожрать путника заживо.',
       duration: '2 года',
-      survivalRate: '15%',
     },
     {
       id: 'ash_titans',
@@ -244,7 +238,6 @@ export const FANTASY_EXTRA_CONTENT: PackContentBlock = {
       description:
         'Древние колоссы поднялись из вулканов и выжигают королевства. Поверхность покрыта раскалённым шлаком и ядовитым дымом.',
       duration: '3.5 года',
-      survivalRate: '12%',
     },
   ],
   bunkerFeatures: [

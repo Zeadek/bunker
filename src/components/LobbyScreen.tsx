@@ -39,7 +39,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [showPackModal, setShowPackModal] = useState(false);
   const [inspectPack, setInspectPack] = useState<GamePack | null>(null);
   const [inspectTab, setInspectTab] = useState<string>('profession');
-  const [inspectFilter, setInspectFilter] = useState<'all' | 'adult'>('all');
+  const [inspectFilter, setInspectFilter] = useState<'all' | 'adult' | 'absurd' | 'test'>('all');
   const [newFieldLabel, setNewFieldLabel] = useState('');
   const [newFieldPool, setNewFieldPool] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -223,6 +223,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               {view.settings.enableAdultContent && (
                 <span className="badge badge-danger">18+ Включено</span>
               )}
+              {view.settings.enableAbsurdContent && (
+                <span className="badge badge-amber">🤡 Шуточные</span>
+              )}
+              {view.settings.enableTestCards && (
+                <span className="badge" style={{ borderColor: 'rgba(139,92,246,0.5)', color: '#c4b5fd' }}>
+                  🧪 Тест-механики
+                </span>
+              )}
             </div>
           </div>
 
@@ -405,6 +413,68 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       </div>
                     </div>
                   )}
+
+                  {/* Absurd / Humor toggle */}
+                  <label
+                    className="card-subtle"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      cursor: 'pointer',
+                      borderColor: view.settings.enableAbsurdContent ? 'rgba(245,158,11,0.55)' : undefined,
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 14 }}>🤡 Шуточные и абсурдные карточки</div>
+                      <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                        Добавляет угарные катаклизмы и абсурдные черты (при включённом 18+ также открывает жёсткий шуточный 18+ слой!).
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(view.settings.enableAbsurdContent)}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...view.settings,
+                          enableAbsurdContent: e.target.checked,
+                        })
+                      }
+                      style={{ width: 20, height: 20, accentColor: '#f59e0b', flexShrink: 0 }}
+                    />
+                  </label>
+
+                  {/* Experimental Test Mechanics toggle */}
+                  <label
+                    className="card-subtle"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      cursor: 'pointer',
+                      borderColor: view.settings.enableTestCards ? 'rgba(139,92,246,0.55)' : undefined,
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 14 }}>🧪 Тестовые карты (вне паков)</div>
+                      <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                        Экспериментальные механики и спецкарты для обкатки: «Карта UNO», «Утащить за ногу», ставки и балласт.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(view.settings.enableTestCards)}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...view.settings,
+                          enableTestCards: e.target.checked,
+                        })
+                      }
+                      style={{ width: 20, height: 20, accentColor: '#8b5cf6', flexShrink: 0 }}
+                    />
+                  </label>
                 </div>
 
                 {/* Collapsible Advanced Settings */}
@@ -631,33 +701,45 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
       {/* Pack Inspector Modal */}
       {inspectPack && (() => {
-        const onlyAdult = inspectFilter === 'adult';
+        const matchesFilter = (flags: { isAdult?: boolean; isAbsurd?: boolean; isTest?: boolean }) => {
+          if (inspectFilter === 'adult') return Boolean(flags.isAdult);
+          if (inspectFilter === 'absurd') return Boolean(flags.isAbsurd);
+          if (inspectFilter === 'test') return Boolean(flags.isTest);
+          return true;
+        };
+
         const catItems = [
-          ...inspectPack.catastrophes.map((c) => ({ item: c, isAdult: Boolean(c.isAdult) })),
-          ...inspectPack.adult.catastrophes.map((c) => ({ item: c, isAdult: true })),
-        ].filter((e) => !onlyAdult || e.isAdult);
+          ...inspectPack.catastrophes.map((c) => ({ item: c, isAdult: Boolean(c.isAdult), isAbsurd: Boolean(c.isAbsurd) })),
+          ...inspectPack.adult.catastrophes.map((c) => ({ item: c, isAdult: true, isAbsurd: Boolean(c.isAbsurd) })),
+          ...(inspectPack.absurd?.catastrophes ?? []).map((c) => ({ item: c, isAdult: Boolean(c.isAdult), isAbsurd: true })),
+          ...(inspectPack.absurdAdult?.catastrophes ?? []).map((c) => ({ item: c, isAdult: true, isAbsurd: true })),
+        ].filter((e) => matchesFilter(e));
 
         const bunkerItems = [
-          ...inspectPack.bunkerFeatures.map((b) => ({ item: b, isAdult: Boolean(b.isAdult) })),
-          ...inspectPack.adult.bunkerFeatures.map((b) => ({ item: b, isAdult: true })),
-        ].filter((e) => !onlyAdult || e.isAdult);
+          ...inspectPack.bunkerFeatures.map((b) => ({ item: b, isAdult: Boolean(b.isAdult), isAbsurd: Boolean(b.isAbsurd) })),
+          ...inspectPack.adult.bunkerFeatures.map((b) => ({ item: b, isAdult: true, isAbsurd: Boolean(b.isAbsurd) })),
+          ...(inspectPack.absurd?.bunkerFeatures ?? []).map((b) => ({ item: b, isAdult: Boolean(b.isAdult), isAbsurd: true })),
+          ...(inspectPack.absurdAdult?.bunkerFeatures ?? []).map((b) => ({ item: b, isAdult: true, isAbsurd: true })),
+        ].filter((e) => matchesFilter(e));
 
         const specialItems = SPECIAL_CARD_TEMPLATES.filter(
           (sc) =>
-            (!onlyAdult || sc.isAdult) &&
+            matchesFilter(sc) &&
             (!sc.packs || sc.packs.includes(inspectPack.id))
         );
 
         const bonusItems = (inspectPack.bonusFields ?? []).flatMap((bf) => [
-          ...bf.pool.map((val) => ({ label: bf.label, val, isAdult: false })),
-          ...(bf.adultPool ?? []).map((val) => ({ label: bf.label, val, isAdult: true })),
-        ]).filter((e) => !onlyAdult || e.isAdult);
+          ...bf.pool.map((val) => ({ label: bf.label, val, isAdult: false, isAbsurd: false })),
+          ...(bf.adultPool ?? []).map((val) => ({ label: bf.label, val, isAdult: true, isAbsurd: false })),
+        ]).filter((e) => matchesFilter(e));
 
         const getTraitItems = (cat: typeof TRAIT_ORDER[number]) =>
           [
-            ...inspectPack.traits[cat].map((val) => ({ val, isAdult: false })),
-            ...inspectPack.adult.traits[cat].map((val) => ({ val, isAdult: true })),
-          ].filter((e) => !onlyAdult || e.isAdult);
+            ...inspectPack.traits[cat].map((val) => ({ val, isAdult: false, isAbsurd: false })),
+            ...inspectPack.adult.traits[cat].map((val) => ({ val, isAdult: true, isAbsurd: false })),
+            ...(inspectPack.absurd?.traits?.[cat] ?? []).map((val) => ({ val, isAdult: false, isAbsurd: true })),
+            ...(inspectPack.absurdAdult?.traits?.[cat] ?? []).map((val) => ({ val, isAdult: true, isAbsurd: true })),
+          ].filter((e) => matchesFilter(e));
 
         return (
           <div className="modal-backdrop" onClick={() => setInspectPack(null)}>
@@ -704,6 +786,25 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   onClick={() => setInspectFilter('adult')}
                 >
                   🔞 Только 18+
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${inspectFilter === 'absurd' ? 'btn-primary' : 'btn-outline'}`}
+                  style={{ padding: '4px 10px', fontSize: 12 }}
+                  onClick={() => setInspectFilter('absurd')}
+                >
+                  🤡 Шуточные
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${inspectFilter === 'test' ? 'btn-primary' : 'btn-outline'}`}
+                  style={{ padding: '4px 10px', fontSize: 12 }}
+                  onClick={() => {
+                    setInspectFilter('test');
+                    setInspectTab('specials');
+                  }}
+                >
+                  🧪 Тест-карты
                 </button>
               </div>
 
@@ -764,22 +865,26 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 }}
               >
                 {inspectTab === 'catastrophes' &&
-                  catItems.map(({ item: c, isAdult }) => (
+                  catItems.map(({ item: c, isAdult, isAbsurd }) => (
                     <div key={c.id} className="card-subtle">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontWeight: 700, fontSize: 13 }}>{c.title} ({c.duration}, выж. {c.survivalRate})</span>
-                        {isAdult && <span className="badge badge-danger">18+</span>}
+                        <span style={{ fontWeight: 700, fontSize: 13 }}>{c.title} ({c.duration})</span>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          {isAbsurd && <span className="badge badge-amber">🤡</span>}
+                          {isAdult && <span className="badge badge-danger">18+</span>}
+                        </div>
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--muted)' }}>{c.description}</div>
                     </div>
                   ))}
 
                 {inspectTab === 'bunker' &&
-                  bunkerItems.map(({ item: b, isAdult }, i) => (
+                  bunkerItems.map(({ item: b, isAdult, isAbsurd }, i) => (
                     <div key={i} className="card-subtle">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                         <strong style={{ fontSize: 13 }}>{b.title}</strong>
                         <div style={{ display: 'flex', gap: 4 }}>
+                          {isAbsurd && <span className="badge badge-amber">🤡</span>}
                           {isAdult && <span className="badge badge-danger">18+</span>}
                           <span className={`badge ${b.isThreat ? 'badge-danger' : 'badge-ok'}`}>
                             {b.isThreat ? 'Угроза' : 'Ресурс'}
@@ -796,6 +901,12 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                         <strong style={{ fontSize: 13 }}>{sc.title}</strong>
                         <div style={{ display: 'flex', gap: 4 }}>
+                          {sc.isTest && (
+                            <span className="badge" style={{ borderColor: 'rgba(139,92,246,0.5)', color: '#c4b5fd' }}>
+                              🧪 Тест
+                            </span>
+                          )}
+                          {sc.isAbsurd && <span className="badge badge-amber">🤡</span>}
                           {sc.packs && sc.packs.length > 0 && (
                             <span className="badge badge-amber">Эксклюзив пака</span>
                           )}
@@ -829,7 +940,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   ))}
 
                 {TRAIT_ORDER.includes(inspectTab as typeof TRAIT_ORDER[number]) &&
-                  getTraitItems(inspectTab as typeof TRAIT_ORDER[number]).map(({ val, isAdult }, i) => {
+                  getTraitItems(inspectTab as typeof TRAIT_ORDER[number]).map(({ val, isAdult, isAbsurd }, i) => {
                     const cat = inspectTab as typeof TRAIT_ORDER[number];
                     const abilityBadge = getAbilityShortBadge(cat, val);
                     return (
@@ -847,6 +958,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       >
                         <span>{i + 1}. {val}</span>
                         <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                          {isAbsurd && <span className="badge badge-amber">🤡</span>}
                           {isAdult && <span className="badge badge-danger">18+</span>}
                           {abilityBadge && (
                             <span className="badge badge-amber">

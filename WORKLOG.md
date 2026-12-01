@@ -17,6 +17,9 @@
 - `src/game/packs_adult.ts` — 18+ карточки (`isAdult: true`) для `classic` и `fantasy`.
 - `src/game/packs_pokemon.ts` — тематический пак «Покемоны» (`POKEMON_PACK`) с 11-м бонусным слотом `pokemon_partner` и 18+ блоком.
 - `src/game/packs_fear_hunger.ts` — тематический пак «Fear & Hunger» (`FEAR_HUNGER_PACK`) с 11-м бонусным слотом `fh_god_mark` и 18+ блоком.
+- `src/game/packs_space.ts` — пак «Космический челнок» (`SPACE_PACK`) с бортовыми имплантами (`space_implant`), 18+ и шуточным слоями.
+- `src/game/packs_absurd.ts` — шуточные и жёсткие 18+ шуточные слои (`absurd` / `absurdAdult`) для всех паков.
+- `src/game/packs_test.ts` — независимый пул тестовых механик (`TEST_EXPERIMENTAL_CONTENT`: диапазоны, кастомные стажи, рисковые абилки).
 - `src/game/data.ts` — базовые паки, подключение `packs_extra.ts` и `packs_adult.ts`, `mergePacks(packIds, enableAdultContent)`.
 - `src/game/abilities.ts` — распознавание способностей профессий/предметов/хобби/фактов и их бейджи (`getAbilityShortBadge`).
 - `src/game/engine.ts` — игровая логика, генерация игроков/бункера, обработка способностей и спецкарт, формирование `PublicPlayer` / `getPlayerView`.
@@ -42,6 +45,7 @@
 - [x] **Шаг UI-2:** Переделка `src/components/GameScreen.tsx`: sticky-шапка с 1-строчным тикером событий, сетка 2×5 с `TraitText` (`!`), сворачивание досье изгнанного, вкладки на ПК справа (`Игроки` / `Бункер` / `Чат` с автопереключением и бейджами), очистка Бункера (без лишних `stats`/`rooms`, счётчик скрытых карт и бейдж `Устранено`), `disabled` для иммунитета и закреплённые `.mobile-tabs` с индикаторами и автоскроллом чата.
 - [x] **Шаг P.1:** Основа двух новых тематических паков «Покемоны» (`pokemon`) и «Fear & Hunger» (`fear_hunger`): расширены типы (`PackId`, `PackBonusFieldDef`, `TraitAbilityKind` + `coin_flip`/`evolve_self`, 8 паковых `SpecialCardType`, `usedBonusAbilities`, `USE_BONUS_ABILITY`), созданы `packs_pokemon.ts` и `packs_fear_hunger.ts` с фирменными 11-ми слотами и 18+ пулами, обновлены `specials.ts`, `abilities.ts` (`resolveAbilityFromText`, `getBonusTraitAbility`), `bunkerData.ts` и `data.ts` (`ALL_PACKS`, `mergePacks` с `bonusFields`, `getSpecialCardPool` с фильтром по пакам и x2 весом).
 - [x] **Шаг P.2:** Интеграция механик паков «Покемоны» и «Fear & Hunger»: `computeAutoBunkerSeats` (`floor(N/3)` для F&H), `applyEvolution`, `executeAbilityEffect` (`coin_flip`, `evolve_self`), `useBonusTraitAbility`, 8 паковых спецкарт, тематические `EASTER_EGG_BOTS` и скоринг бонусов, смягчение `evaluateBunkerSurvival` для 1–2 выживших, P2P `USE_BONUS_ABILITY` в `App.tsx`, инспектор/подсказка лимита F&H в `LobbyScreen.tsx`, кнопки способностей бонус-слотов + `TraitText` в `GameScreen.tsx` и тесты в `engine.test.ts`.
+- [x] **Шаг S.1 (Брифинг, 4 слоя, Редактор, Космос):** удалён `survivalRate`, добавлен полноэкранный стилизованный Брифинг с `CatastropheTheme`, реализованы 4 слоя карточек (`base` / `adult` / `absurd` / `absurdAdult`) + независимый слой `enableTestCards` (`packs_test.ts` + `uno_reverse`, `drag_on_exile`, `triple_flip`, `dump_ballast`, `gamble_steal`), поддержка `[min-max]` диапазонов и `[стаж: ...]` в `formatRolledTrait`, слепой Редактор хоста с селектором готовых карт/эффектов в `GameScreen.tsx`, расширены истории катастроф + добавлены `packs_absurd.ts` и `packs_space.ts` (`SPACE_PACK`, 28/28 тестов).
 
 ## Лог действий
 - **2026-11-27 12:24:** Обновлён `src/game/types.ts`, создан `src/game/specials.ts` (новые типы способностей, 22 спецкарты, поддержка `BonusTrait`, `removed`, `enableAdultContent`, `customFields`).

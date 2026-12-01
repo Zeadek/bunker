@@ -88,6 +88,8 @@ export function createInitialState(
         packs: ['classic'],
         enableAdultContent: false,
         adultIntensity: 'mixed',
+        enableAbsurdContent: false,
+        enableTestCards: false,
         enabledTraits: [...TRAIT_ORDER],
         customFields: [],
         specialCardsPerPlayer: 2,
@@ -269,6 +271,24 @@ const EASTER_EGG_BOTS: Array<{
       profession: 'Варвар Рагнвальдр (охотник на чудовищ, атака) (Эксперт)',
       gear: 'Двуручный топор северного варвара (атака)',
       fact: 'Неутомимый бог ультра-насилия в подземельях',
+    },
+  },
+  {
+    name: 'Бот Шепард',
+    packs: ['space'],
+    traits: {
+      profession: 'Десантник тяжёлой орбитальной пехоты (атака) (Эксперт)',
+      gear: 'Силовой щит имперской охраны (защита)',
+      fact: 'Считает, что это его любимый челнок на Цитадели',
+    },
+  },
+  {
+    name: 'Бот Рипли',
+    packs: ['space'],
+    traits: {
+      profession: 'Бортовой инженер систем жизнеобеспечения (ремонт отсеков) (Мастер)',
+      gear: 'Плазменный резак с запасной батареей (ремонт и атака)',
+      fact: 'Один раз уже выкинула ксеноморфа в шлюз и повторит с вами',
     },
   },
 ];
@@ -485,8 +505,23 @@ function healthChangeSuffix(target: Player, nextHealth: string): string {
   return target.traits.health.revealed ? ` -> ${nextHealth}` : ' (состояние здоровья скрыто)';
 }
 
+function mergeStatePool(state: GameState) {
+  return mergePacks(
+    state.settings.packs,
+    state.settings.enableAdultContent,
+    state.settings.adultIntensity ?? 'mixed',
+    Boolean(state.settings.enableAbsurdContent),
+    Boolean(state.settings.enableTestCards)
+  );
+}
+
 export function formatRolledTrait(category: TraitCategory, rawValue: string): string {
   if (category === 'profession') {
+    const customExpMatch = rawValue.match(/\[стаж:\s*([^\]]+)\]/i);
+    if (customExpMatch) {
+      const cleanBase = rawValue.replace(customExpMatch[0], '').replace(/\s{2,}/g, ' ').trim();
+      return `${cleanBase} (${customExpMatch[1].trim()})`;
+    }
     if (/\((Новичок|Любитель|Практик|Опытный|Мастер|Эксперт)\)/i.test(rawValue)) {
       return rawValue;
     }
@@ -494,18 +529,46 @@ export function formatRolledTrait(category: TraitCategory, rawValue: string): st
     return `${rawValue} (${level})`;
   }
 
+  if (category === 'physiology') {
+    const hRange = rawValue.match(/\[(\d+)\s*-\s*(\d+)\s*см\]/i);
+    if (hRange) {
+      const minH = Number(hRange[1]);
+      const maxH = Number(hRange[2]);
+      const rolledH = randInt(Math.min(minH, maxH), Math.max(minH, maxH));
+      return rawValue.replace(hRange[0], `${rolledH} см`);
+    }
+    return rawValue;
+  }
+
   if (category === 'biology') {
-    const lower = rawValue.toLowerCase();
-    const hasAge = /\d+\s*(лет|года|год)(?=$|[\s,.;:!?)])/i.test(rawValue);
-    const hasFertility = /(плодовит|бесплод|беременна)/i.test(lower);
-    if (hasAge && hasFertility) {
-      return rawValue;
+    let working = rawValue;
+    const ageRange = working.match(/\[(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*(?:лет|года|год)?\]/i);
+    if (ageRange) {
+      const minA = Number(ageRange[1]);
+      const maxA = Number(ageRange[2]);
+      const lo = Math.min(minA, maxA);
+      const hi = Math.max(minA, maxA);
+      if (ageRange[1].includes('.') || ageRange[2].includes('.')) {
+        const rolledFloat = (lo + Math.random() * (hi - lo)).toFixed(2);
+        working = working.replace(ageRange[0], `${rolledFloat} лет`);
+      } else {
+        const rolledInt = randInt(lo, hi);
+        working = working.replace(ageRange[0], `${rolledInt} ${pluralYears(rolledInt)}`);
+      }
     }
 
-    const isFemale = lower.includes('женщина');
+    const lower = working.toLowerCase();
+    const hasAge = /\d+\s*(лет|года|год)(?=$|[\s,.;:!?)])/i.test(working);
+    const hasFertility = /(плодовит|бесплод|беременна)/i.test(lower);
+    if (hasAge && hasFertility) {
+      return working;
+    }
+
+    const isFemale = lower.includes('женщина') || lower.includes('эльфийка') || lower.includes('девочка');
     const isLongLived =
       lower.includes('эльф') ||
       lower.includes('гном') ||
+      lower.includes('дворф') ||
       lower.includes('вампир') ||
       lower.includes('фея');
     const age = isLongLived ? randInt(45, 220) : randInt(19, 62);
@@ -520,9 +583,9 @@ export function formatRolledTrait(category: TraitCategory, rawValue: string): st
     }
 
     if (hasAge) {
-      return `${rawValue} (${fertility})`;
+      return `${working} (${fertility})`;
     }
-    return hasFertility ? `${rawValue}, ${age} лет` : `${rawValue}, ${age} лет (${fertility})`;
+    return hasFertility ? `${working}, ${age} лет` : `${working}, ${age} лет (${fertility})`;
   }
 
   if (category === 'health' && !isHealthyStatus(rawValue)) {
@@ -557,15 +620,13 @@ export function startGame(state: GameState): { state: GameState; error?: string 
         : computeAutoBunkerSeats(state.players.length, state.settings.packs);
 
   const adultIntensity = state.settings.adultIntensity ?? 'mixed';
-  const pool = mergePacks(
-    state.settings.packs,
-    state.settings.enableAdultContent,
-    adultIntensity
-  );
+  const pool = mergeStatePool(state);
   const specialPool = getSpecialCardPool(
     state.settings.enableAdultContent,
     adultIntensity,
-    state.settings.packs
+    state.settings.packs,
+    Boolean(state.settings.enableAbsurdContent),
+    Boolean(state.settings.enableTestCards)
   );
   const specialCount = Math.max(0, Math.min(5, state.settings.specialCardsPerPlayer ?? 2));
   const enabledSet = new Set<TraitCategory>(
@@ -878,6 +939,7 @@ export function startRevealPhase(state: GameState): GameState {
   const resetPlayers = state.players.map((p) => ({
     ...p,
     revealedThisRound: false,
+    dragTargetId: undefined,
   }));
 
   const firstIndex = aliveIds.length > 0 ? state.turnOrder.indexOf(aliveIds[0]) : 0;
@@ -1121,17 +1183,43 @@ export function resolveVotes(state: GameState): GameState {
     );
   }
 
-  const exiledIds = [...aboveCutoff, ...atCutoff].slice(0, slotsToFill);
+  const baseExiledIds = [...aboveCutoff, ...atCutoff].slice(0, slotsToFill);
+  const draggedIds: string[] = [];
+  const dragNotes: string[] = [];
+
+  for (const eid of baseExiledIds) {
+    const exiledPlayer = state.players.find((p) => p.id === eid);
+    if (exiledPlayer?.dragTargetId) {
+      const victim = state.players.find(
+        (p) =>
+          p.id === exiledPlayer.dragTargetId &&
+          p.alive &&
+          !baseExiledIds.includes(p.id) &&
+          !draggedIds.includes(p.id)
+      );
+      if (victim) {
+        if (victim.hasImmunity) {
+          dragNotes.push(`${exiledPlayer.name} пытался утащить ${victim.name}, но защита спасла цель!`);
+        } else {
+          draggedIds.push(victim.id);
+          dragNotes.push(`${exiledPlayer.name} схватил за ногу ${victim.name} и утащил с собой!`);
+        }
+      }
+    }
+  }
+
+  const exiledIds = [...baseExiledIds, ...draggedIds];
   const exiledNames = exiledIds.map(
     (id) => state.players.find((p) => p.id === id)?.name ?? 'Игрок'
   );
 
   const updatedPlayers = state.players.map((p) =>
     exiledIds.includes(p.id)
-      ? { ...p, alive: false, hasImmunity: false, voteWeight: 1 }
-      : { ...p, hasImmunity: false, voteWeight: 1 }
+      ? { ...p, alive: false, hasImmunity: false, voteWeight: 1, dragTargetId: undefined }
+      : { ...p, hasImmunity: false, voteWeight: 1, dragTargetId: undefined }
   );
 
+  const reasonSuffix = dragNotes.length > 0 ? ` ${dragNotes.join(' ')}` : '';
   return addSystemChat(
     {
       ...state,
@@ -1145,11 +1233,11 @@ export function resolveVotes(state: GameState): GameState {
         exiledIds,
         exiledNames,
         wasTie: false,
-        reason: `По итогам голосования бункер покидает: ${exiledNames.join(', ')}.`,
+        reason: `По итогам голосования бункер покидает: ${exiledNames.join(', ')}.${reasonSuffix}`,
         voteDetails,
       },
     },
-    `Изгнаны из бункера: ${exiledNames.join(', ')}.`
+    `Изгнаны из бункера: ${exiledNames.join(', ')}.${reasonSuffix}`
   );
 }
 
@@ -1236,7 +1324,7 @@ export function useSpecialCard(
   let updatedBunker = state.bunker;
   let updatedKicks = state.kicksPerRound;
   let logText = `${player.name} применил спецкарту «${card.title}».`;
-  const pool = mergePacks(state.settings.packs, state.settings.enableAdultContent, state.settings.adultIntensity ?? 'mixed');
+  const pool = mergeStatePool(state);
 
   switch (card.type) {
     case 'heal': {
@@ -2070,6 +2158,83 @@ export function useSpecialCard(
       logText = `${player.name} открыл «${card.title}» -> ${notes.join('; ')}.`;
       break;
     }
+
+    case 'uno_reverse': {
+      const target = updatedPlayers.find(
+        (p) => p.id === targetPlayerId && p.id !== playerId && p.alive
+      );
+      if (!target) return { state, error: 'Выберите другого живого игрока.' };
+      updatedPlayers = updatedPlayers.map((p) => {
+        if (p.id === playerId) {
+          return {
+            ...p,
+            hasImmunity: true,
+            voteWeight: Math.max(1, p.voteWeight),
+          };
+        }
+        if (p.id === target.id) {
+          return {
+            ...p,
+            hasImmunity: false,
+            voteWeight: 0,
+          };
+        }
+        return p;
+      });
+      logText = `${player.name} швырнул «${card.title}» в ${target.name} — получил иммунитет, а цель лишена голоса!`;
+      break;
+    }
+
+    case 'drag_on_exile': {
+      const target = updatedPlayers.find(
+        (p) => p.id === targetPlayerId && p.id !== playerId && p.alive
+      );
+      if (!target) return { state, error: 'Выберите другого живого игрока.' };
+      updatedPlayers = updatedPlayers.map((p) =>
+        p.id === playerId ? { ...p, dragTargetId: target.id } : p
+      );
+      logText = `${player.name} затаился («${card.title}»): если его изгонят в этом раунде, ${target.name} может улететь следом!`;
+      break;
+    }
+
+    case 'triple_flip': {
+      updatedPlayers = updatedPlayers.map((p) => {
+        if (p.id === playerId) {
+          return { ...p, hasImmunity: true };
+        }
+        if (p.dragTargetId === playerId) {
+          return { ...p, dragTargetId: undefined };
+        }
+        return p;
+      });
+      logText = `${player.name} крутанул «${card.title}» — получил неприкосновенность и сбросил чужие захваты!`;
+      break;
+    }
+
+    case 'dump_ballast': {
+      const target = updatedPlayers.find(
+        (p) => p.id === targetPlayerId && p.id !== playerId && p.alive
+      );
+      if (!target) return { state, error: 'Выберите другого живого игрока.' };
+      const ballastChoices = [
+        'Долг по микрокредиту на 400%',
+        'Чемодан бесполезного хлама (балласт)',
+        'Мёртвый хомяк в трехлитровой банке (обуза)',
+        'Громкий сломанный будильник без кнопки выкл.',
+      ];
+      const ballastVal = shuffle(ballastChoices)[0];
+      const ballast: BonusTrait = {
+        id: uid('ballast'),
+        label: 'Подброшенный балласт',
+        value: ballastVal,
+        revealed: true,
+      };
+      updatedPlayers = updatedPlayers.map((p) =>
+        p.id === target.id ? { ...p, bonusTraits: [...p.bonusTraits, ballast] } : p
+      );
+      logText = `${player.name} подбросил балласт игроку ${target.name}: «${ballastVal}»!`;
+      break;
+    }
   }
 
   return {
@@ -2296,7 +2461,7 @@ function executeAbilityEffect(
   let updatedPlayers = initialPlayers;
   let updatedBunker = state.bunker;
   let logText = `${player.name} применил способность «${ability.title}».`;
-  const pool = mergePacks(state.settings.packs, state.settings.enableAdultContent, state.settings.adultIntensity ?? 'mixed');
+  const pool = mergeStatePool(state);
 
   switch (ability.kind) {
     case 'heal': {
@@ -2451,6 +2616,68 @@ function executeAbilityEffect(
           : p
       );
       logText = `${player.name} («${trait.value}») разведал «${TRAIT_LABELS[picked]}» у ${target.name}: ${target.traits[picked].value}`;
+      break;
+    }
+
+    case 'gamble_steal': {
+      const target = updatedPlayers.find(
+        (p) => p.id === targetPlayerId && p.id !== playerId && p.alive
+      );
+      if (!target) return { state, error: 'Выберите другого живого игрока.' };
+      const won = Math.random() < 0.5;
+      if (won) {
+        if (target.traits.pocket.removed) {
+          const trophy: BonusTrait = {
+            id: uid('gamble'),
+            label: 'Мелочь с азарта',
+            value: 'Пустая пачка и чужая зажигалка',
+            revealed: true,
+          };
+          updatedPlayers = updatedPlayers.map((p) =>
+            p.id === playerId ? { ...p, bonusTraits: [...p.bonusTraits, trophy] } : p
+          );
+          logText = `${player.name} («${trait.value}») рискнул, обшарил ${target.name} и забрал зажигалку!`;
+        } else {
+          const stolen = target.traits.pocket.value;
+          const trophy: BonusTrait = {
+            id: uid('gamble'),
+            label: 'Добыча с азарта',
+            value: stolen,
+            revealed: true,
+          };
+          updatedPlayers = updatedPlayers.map((p) => {
+            if (p.id === target.id) {
+              return {
+                ...p,
+                traits: {
+                  ...p.traits,
+                  pocket: { ...p.traits.pocket, removed: true, revealed: true },
+                },
+              };
+            }
+            if (p.id === playerId) {
+              return { ...p, bonusTraits: [...p.bonusTraits, trophy] };
+            }
+            return p;
+          });
+          logText = `${player.name} («${trait.value}») рискнул (50/50 — УДАЧА!) и увёл у ${target.name}: «${stolen}»!`;
+        }
+      } else {
+        const actor = updatedPlayers.find((p) => p.id === playerId) ?? player;
+        const nextHealth = applyHarmToHealth(actor.traits.health.value);
+        updatedPlayers = updatedPlayers.map((p) =>
+          p.id === playerId
+            ? {
+                ...p,
+                traits: {
+                  ...p.traits,
+                  health: { ...p.traits.health, value: nextHealth },
+                },
+              }
+            : p
+        );
+        logText = `${player.name} («${trait.value}») рискнул против ${target.name}, но ПОПАЛСЯ и получил тумаков${healthChangeSuffix(actor, nextHealth)}!`;
+      }
       break;
     }
 
@@ -2672,7 +2899,7 @@ export function hostRerollPlayerTrait(
   const target = state.players.find((p) => p.id === targetPlayerId);
   if (!target) return state;
 
-  const pool = mergePacks(state.settings.packs, state.settings.enableAdultContent, state.settings.adultIntensity ?? 'mixed').traits[category];
+  const pool = mergeStatePool(state).traits[category];
   const currentVal = target.traits[category].value;
   const candidates = pool.filter((v) => v !== currentVal);
   const pickedRaw = shuffle(candidates.length > 0 ? candidates : pool)[0];
@@ -2740,7 +2967,7 @@ export function hostRerollBonusTrait(
   if (!bonus) return state;
 
   const customDef = state.settings.customFields.find((cf) => cf.label === bonus.label);
-  const packPool = mergePacks(state.settings.packs, state.settings.enableAdultContent, state.settings.adultIntensity ?? 'mixed');
+  const packPool = mergeStatePool(state);
   const pool =
     customDef && customDef.pool.length > 0
       ? customDef.pool

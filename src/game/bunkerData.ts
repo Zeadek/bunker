@@ -113,6 +113,27 @@ export const BUNKER_ARCHETYPES: BunkerArchetype[] = [
     layoutNote: 'Колонны с древними сигилами, застывшее время и шёпот древних богов.',
     packs: ['fear_hunger'],
   },
+  {
+    title: 'Аварийный челнок «Надежда-7»',
+    minArea: 48,
+    maxArea: 95,
+    layoutNote: 'Узкая палуба, разбитые криокапсулы и мигающий датчик давления.',
+    packs: ['space'],
+  },
+  {
+    title: 'Грузовой отсек крейсера «Орион»',
+    minArea: 110,
+    maxArea: 220,
+    layoutNote: 'Контейнеры с имплантами, сварные переборки и панорама на астероиды.',
+    packs: ['space'],
+  },
+  {
+    title: 'Эвакуационный модуль «100-Лиц-а»',
+    minArea: 67,
+    maxArea: 140,
+    layoutNote: 'Стены обклеены схемами гипердвигателя и скотчем, из шлюза поддувает вакуумом.',
+    packs: ['space'],
+  },
 ];
 
 export const BUNKER_LOCATIONS: Array<{ text: string; packs?: PackId[] }> = [
@@ -132,6 +153,9 @@ export const BUNKER_LOCATIONS: Array<{ text: string; packs?: PackId[] }> = [
   { text: 'На седьмом ярусе Подземелий Страха и Голода', packs: ['fear_hunger'] },
   { text: 'Под центральной площадью проклятого Прехевила', packs: ['fear_hunger'] },
   { text: 'За заваленными вратами древней Ма’хабры', packs: ['fear_hunger'] },
+  { text: 'В свободном дрейфе на границе пояса астероидов', packs: ['space'] },
+  { text: 'На орбите умирающей звезды сектора Плюмбус', packs: ['space'] },
+  { text: 'В тени обломков разрушенной орбитальной станции', packs: ['space'] },
 ];
 
 export const BUNKER_ROOM_TEMPLATES: BunkerRoomTemplate[] = [

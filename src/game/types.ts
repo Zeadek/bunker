@@ -68,7 +68,8 @@ export type TraitAbilityKind =
   | 'protect'
   | 'mutate_health'
   | 'coin_flip'
-  | 'evolve_self';
+  | 'evolve_self'
+  | 'gamble_steal';
 
 export interface TraitAbilityInfo {
   kind: TraitAbilityKind;
@@ -116,7 +117,11 @@ export type SpecialCardType =
   | 'fate_coin'
   | 'bone_saw'
   | 'ritual_circle'
-  | 'enlightenment_tome';
+  | 'enlightenment_tome'
+  | 'uno_reverse'
+  | 'drag_on_exile'
+  | 'triple_flip'
+  | 'dump_ballast';
 
 export interface SpecialCard {
   id: string;
@@ -125,6 +130,8 @@ export interface SpecialCard {
   description: string;
   used: boolean;
   isAdult?: boolean;
+  isAbsurd?: boolean;
+  isTest?: boolean;
   packs?: PackId[];
   needsTargetPlayer?: boolean;
   allowSelfTarget?: boolean;
@@ -148,6 +155,7 @@ export interface Player {
   revealedThisRound: boolean;
   hasImmunity: boolean;
   voteWeight: number;
+  dragTargetId?: string;
 }
 
 export interface PublicPlayer {
@@ -167,13 +175,25 @@ export interface PublicPlayer {
   silenced: boolean;
 }
 
+export type CatastropheTheme =
+  | 'classic'
+  | 'cyber'
+  | 'bio'
+  | 'nuclear'
+  | 'fantasy'
+  | 'eldritch'
+  | 'pokemon'
+  | 'space'
+  | 'absurd';
+
 export interface Catastrophe {
   id: string;
   title: string;
   description: string;
   duration: string;
-  survivalRate: string;
+  theme?: CatastropheTheme;
   isAdult?: boolean;
+  isAbsurd?: boolean;
 }
 
 export interface BunkerFeature {
@@ -181,6 +201,7 @@ export interface BunkerFeature {
   description: string;
   isThreat: boolean;
   isAdult?: boolean;
+  isAbsurd?: boolean;
 }
 
 export interface BunkerCard {
@@ -219,7 +240,7 @@ export interface BunkerInfo {
   cards: BunkerCard[];
 }
 
-export type PackId = 'classic' | 'fantasy' | 'pokemon' | 'fear_hunger';
+export type PackId = 'classic' | 'fantasy' | 'pokemon' | 'fear_hunger' | 'space';
 
 export interface PackBonusFieldDef {
   id: string;
@@ -236,12 +257,22 @@ export interface PackContentBlock {
   bonusFields?: PackBonusFieldDef[];
 }
 
+export interface OptionalPackLayer {
+  catastrophes?: Catastrophe[];
+  bunkerFeatures?: BunkerFeature[];
+  supplies?: string[];
+  traits?: Partial<Record<TraitCategory, string[]>>;
+  bonusFields?: PackBonusFieldDef[];
+}
+
 export interface GamePack extends PackContentBlock {
   id: PackId;
   name: string;
   description: string;
   bonusFields?: PackBonusFieldDef[];
   adult: PackContentBlock;
+  absurd?: OptionalPackLayer;
+  absurdAdult?: OptionalPackLayer;
 }
 
 export type GamePhase =
@@ -269,6 +300,8 @@ export interface GameSettings {
   packs: PackId[];
   enableAdultContent: boolean;
   adultIntensity?: AdultIntensity;
+  enableAbsurdContent?: boolean;
+  enableTestCards?: boolean;
   enabledTraits: TraitCategory[];
   customFields: CustomFieldDef[];
   specialCardsPerPlayer: number;

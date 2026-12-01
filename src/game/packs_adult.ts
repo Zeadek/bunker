@@ -1,4 +1,4 @@
-import { PackContentBlock } from './types';
+﻿import { PackContentBlock } from './types';
 
 /**
  * 18+ карточки (чёрный юмор, пикантные/абсурдные ситуации, кровавый триллер без бессмысленного мата).
@@ -12,7 +12,6 @@ export const CLASSIC_ADULT_CONTENT: PackContentBlock = {
       description:
         'Химзавод распылил в атмосферу экспериментальный стимулятор безумия. Выжившие на поверхности теряют рассудок от передоза адреналина и ярости, кидаясь друг на друга.',
       duration: '2 года',
-      survivalRate: '15%',
       isAdult: true,
     },
     {
@@ -21,7 +20,6 @@ export const CLASSIC_ADULT_CONTENT: PackContentBlock = {
       description:
         'Синтетический вирус разрушает печень и почки у 85% человечества. На поверхности охотники за живыми донорами вырезают органы прямо в подворотнях.',
       duration: '3 года',
-      survivalRate: '11%',
       isAdult: true,
     },
     {
@@ -30,7 +28,6 @@ export const CLASSIC_ADULT_CONTENT: PackContentBlock = {
       description:
         'Безумный синдикат транслирует выживание человечества в прямом эфире. За провалы на поверхность сбрасывают кислотные канистры и стаи бойцовых собак.',
       duration: '2.5 года',
-      survivalRate: '14%',
       isAdult: true,
     },
   ],
@@ -189,7 +186,6 @@ export const FANTASY_ADULT_CONTENT: PackContentBlock = {
       description:
         'Легионы соблазна и пыток захватили поверхность. Путников заманивают иллюзиями в мрачные подземелья, где выпивают их жизненные соки досуха.',
       duration: '3 года',
-      survivalRate: '12%',
       isAdult: true,
     },
     {
@@ -198,7 +194,6 @@ export const FANTASY_ADULT_CONTENT: PackContentBlock = {
       description:
         'Древние кланы вампиров устроили охоту по всем землям. Живые существа для них — лишь скот на фермах крови.',
       duration: '4 года',
-      survivalRate: '9%',
       isAdult: true,
     },
   ],

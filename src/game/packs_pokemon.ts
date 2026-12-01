@@ -1,4 +1,5 @@
-import { GamePack } from './types';
+﻿import { GamePack } from './types';
+import { POKEMON_ABSURD, POKEMON_ABSURD_ADULT } from './packs_absurd';
 
 export const POKEMON_PACK: GamePack = {
   id: 'pokemon',
@@ -12,7 +13,6 @@ export const POKEMON_PACK: GamePack = {
       description:
         'Клонированный супер-покемон взломал все покеболы на поверхности и устроил телекинетический шторм.',
       duration: '3 года',
-      survivalRate: '14%',
     },
     {
       id: 'poke_voltorb_emp',
@@ -20,7 +20,6 @@ export const POKEMON_PACK: GamePack = {
       description:
         'Миллионы Вольторбов и Электродов синхронно взорвались, выжигая электросети и покецентры по всему миру.',
       duration: '2 года',
-      survivalRate: '21%',
     },
     {
       id: 'poke_kyogre_flood',
@@ -28,7 +27,6 @@ export const POKEMON_PACK: GamePack = {
       description:
         'Бесконечный ливень затопил материки. На поверхности остались лишь вершины гор и стаи озверевших Мэджикарпов.',
       duration: '4 года',
-      survivalRate: '11%',
     },
     {
       id: 'poke_koffing_smog',
@@ -36,7 +34,6 @@ export const POKEMON_PACK: GamePack = {
       description:
         'Токсичные облака Коффингов и Визингов накрыли мегаполисы. Дышать без фильтров можно не дольше трёх минут.',
       duration: '2.5 года',
-      survivalRate: '17%',
     },
     {
       id: 'poke_missingno',
@@ -44,7 +41,6 @@ export const POKEMON_PACK: GamePack = {
       description:
         'Глитч-аномалия поглощает текстуры городов и дублирует тараканов до размеров Оникса.',
       duration: '3 года',
-      survivalRate: '10%',
     },
     {
       id: 'poke_snorlax_blockade',
@@ -52,7 +48,6 @@ export const POKEMON_PACK: GamePack = {
       description:
         'Тысячи гигантских Снорлаксов уснули на всех трассах, складах и вентиляционных шахтах — логистика мира встала.',
       duration: '1.5 года',
-      survivalRate: '28%',
     },
   ],
   bunkerFeatures: [
@@ -291,7 +286,6 @@ export const POKEMON_PACK: GamePack = {
         description:
           'Сбежавшие с чёрного рынка Дитто заменили половину населения, и теперь никто не уверен, с кем именно спит в одной комнате.',
         duration: '2 года',
-        survivalRate: '15%',
         isAdult: true,
       },
       {
@@ -300,7 +294,6 @@ export const POKEMON_PACK: GamePack = {
         description:
           'Боссы синдикатов устроили тотальный передел подпольных боёв, заминировав города Вольторбами.',
         duration: '3 года',
-        survivalRate: '13%',
         isAdult: true,
       },
     ],
@@ -383,4 +376,6 @@ export const POKEMON_PACK: GamePack = {
       ],
     },
   },
+  absurd: POKEMON_ABSURD,
+  absurdAdult: POKEMON_ABSURD_ADULT,
 };

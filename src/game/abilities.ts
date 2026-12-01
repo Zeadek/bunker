@@ -31,6 +31,8 @@ const HEAL_KEYWORDS = [
   'синей травы',
   'медцентр',
   'гипер-зел',
+  'мед-нанобот',
+  'имплантолог',
 ];
 
 const HARM_KEYWORDS = [
@@ -68,6 +70,9 @@ const HARM_KEYWORDS = [
   'миасмы',
   'гярадос',
   'мачоп',
+  'клинок в предплечье',
+  'десантник',
+  'бластер',
 ];
 
 const INFECT_KEYWORDS = [
@@ -112,6 +117,11 @@ const REPAIR_KEYWORDS = [
   'бульбазавр',
   'алл-мер',
   'сильф ко',
+  'жизнеобеспечени',
+  'плазменный резак',
+  'наномашинами-ремонтниками',
+  'сварщик-манипулятор',
+  'изолент',
 ];
 
 const REVEAL_BUNKER_KEYWORDS = [
@@ -156,6 +166,9 @@ const SCOUT_KEYWORDS = [
   'рер',
   'энт',
   'энки',
+  'нейросканер',
+  'бортовые камеры',
+  'ядро отключённого ии',
 ];
 
 const STEAL_POCKET_KEYWORDS = [
@@ -171,6 +184,9 @@ const STEAL_POCKET_KEYWORDS = [
   'карманным котом',
   'сделка с карманным',
   'кража инвентаря',
+  'магнитный захват',
+  'пылесосер',
+  'взломщик шлюзов',
 ];
 
 const CALM_PHOBIA_KEYWORDS = [
@@ -244,6 +260,7 @@ const SILENCE_VOTE_KEYWORDS = [
   'стяжек',
   'пикачу',
   'психическ',
+  'глушилк',
 ];
 
 const PROTECT_KEYWORDS = [
@@ -258,6 +275,10 @@ const PROTECT_KEYWORDS = [
   'мистер майм',
   'снорлакс',
   'страха и голода',
+  'энергобарьер',
+  'силовой щит',
+  'супергерой в фольге',
+  'скафандр с запасом',
 ];
 
 const MUTATE_HEALTH_KEYWORDS = [
@@ -290,6 +311,14 @@ const EVOLVE_SELF_KEYWORDS = [
   'эволюц',
   'пробуждени',
   'винушк',
+  'разгонный чип',
+];
+
+const GAMBLE_STEAL_KEYWORDS = [
+  'ставка 50/50',
+  'риск-краж',
+  'авантюрист-карманник',
+  'кинуть кость',
 ];
 
 const ABILITY_ELIGIBLE_CATEGORIES: TraitCategory[] = [
@@ -318,6 +347,7 @@ const ABILITY_BADGES: Record<TraitAbilityKind, string> = {
   mutate_health: '🧬 Мутация',
   coin_flip: '🪙 Монетка',
   evolve_self: '✨ Эволюция',
+  gamble_steal: '🎲 Риск-кража',
 };
 
 export function resolveAbilityFromText(value: string): TraitAbilityInfo | null {
@@ -399,6 +429,17 @@ export function resolveAbilityFromText(value: string): TraitAbilityInfo | null {
         'Бросок судьбы 50/50 — удача даёт защиту/лечение, провал наносит лёгкую рану (1 раз за игру).',
       needsTargetPlayer: false,
       canTargetSelf: true,
+    };
+  }
+
+  if (GAMBLE_STEAL_KEYWORDS.some((kw) => lower.includes(kw))) {
+    return {
+      kind: 'gamble_steal',
+      title: 'Авантюрная кража (50/50)',
+      description:
+        'Риск 50/50: при удаче забирает мелкий инвентарь цели себе как трофей, при провале — ранение и позор (1 раз за игру).',
+      needsTargetPlayer: true,
+      canTargetSelf: false,
     };
   }
 

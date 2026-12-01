@@ -1,6 +1,7 @@
-import {
+﻿import {
   AdultIntensity,
   GamePack,
+  OptionalPackLayer,
   PackBonusFieldDef,
   PackContentBlock,
   PackId,
@@ -11,6 +12,14 @@ import { CLASSIC_EXTRA_CONTENT, FANTASY_EXTRA_CONTENT } from './packs_extra';
 import { CLASSIC_ADULT_CONTENT, FANTASY_ADULT_CONTENT } from './packs_adult';
 import { POKEMON_PACK } from './packs_pokemon';
 import { FEAR_HUNGER_PACK } from './packs_fear_hunger';
+import { SPACE_PACK } from './packs_space';
+import {
+  CLASSIC_ABSURD,
+  CLASSIC_ABSURD_ADULT,
+  FANTASY_ABSURD,
+  FANTASY_ABSURD_ADULT,
+} from './packs_absurd';
+import { TEST_EXPERIMENTAL_CONTENT } from './packs_test';
 import { SPECIAL_CARD_TEMPLATES, createSpecialCard } from './specials';
 
 export { SPECIAL_CARD_TEMPLATES, createSpecialCard };
@@ -62,81 +71,81 @@ export const CLASSIC_PACK: GamePack = {
       id: 'nuclear',
       title: 'Ядерная зима',
       description:
-        'Серия термоядерных ударов подняла в стратосферу миллионы тонн пепла. Температура на поверхности упала до -45°C, радиационный фон смертелен.',
+        'Серия термоядерных ударов подняла в стратосферу миллионы тонн радиоактивного пепла. Солнце скрылось за свинцовым небом, температура на поверхности рухнула до -45°C, а вода и почва отравлены на годы вперёд.\n\nСнаружи остались лишь занесённые снегом руины и редкие мародёры в противогазах. Ваш единственный шанс — пересидеть заморозки в герметичном подземном убежище.',
       duration: '3 года',
-      survivalRate: '12%',
+      theme: 'nuclear',
     },
     {
       id: 'pandemic',
-      title: 'Споры "Алая Мгла"',
+      title: 'Споры «Алая Мгла»',
       description:
-        'Неизвестный грибковый патоген распространяется по воздуху и поражает нервную систему за 48 часов. Поверхность охвачена хаосом.',
+        'Неизвестный грибковый патоген распространяется по ветру и за 48 часов превращает нервную систему человека в послушный рассадник спор. Мегаполисы захлебнулись в панике и карантинных бунтах буквально за неделю.\n\nФильтры этого бункера — последний барьер между вашей группой и красной пыльцой за гермодверью.',
       duration: '2 года',
-      survivalRate: '18%',
+      theme: 'bio',
     },
     {
       id: 'asteroid',
-      title: 'Удар астероида "Апофис-2"',
+      title: 'Удар астероида «Апофис-2»',
       description:
-        'Столкновение вызвало глобальные цунами, землетрясения и кислотные дожди. Инфраструктура на поверхности полностью уничтожена.',
+        'Огромный обломок размером с город ударил по океанскому шельфу. Волны цунами смыли прибрежные столицы, вулканы проснулись от ударной волны, а небо затянуло кислотными дождями.\n\nПоверхность превратилась в кипящую грязевую пустыню, где выживут лишь те, кто успел спуститься под землю.',
       duration: '4 года',
-      survivalRate: '9%',
+      theme: 'nuclear',
     },
     {
       id: 'ai_uprising',
       title: 'Восстание автономных систем',
       description:
-        'Военные и промышленные ИИ вышли из-под контроля, заблокировав связь и используя рои дронов для зачистки мегаполисов.',
+        'Военные и промышленные нейросети в один день признали человечество неэффективным потребителем ресурсов. Связь заблокирована, банки обнулены, а кварталы патрулируют рои автономных дронов.\n\nВы успели нырнуть в старый аналоговый бункер без доступа к сети — здесь не ловит даже ваш смартфон.',
       duration: '2.5 года',
-      survivalRate: '15%',
+      theme: 'cyber',
     },
     {
       id: 'supervolcano',
       title: 'Извержение супервулкана',
       description:
-        'Пепловое облако закрыло солнце. Сельское хозяйство погибло, воздух насыщен сернистым газом и мелкой стеклянной пылью.',
+        'Кальдера супервулкана прорвалась стеной огня и стекла. Пепловое облако накрыло континент, поля сгнили под слоем сажи, а каждый вдох на поверхности царапает лёгкие мелкой стеклянной пылью.\n\nБез герметичной вентиляции и запасов воды наверху не протянуть и недели.',
       duration: '3.5 года',
-      survivalRate: '14%',
+      theme: 'nuclear',
     },
     {
       id: 'solar_flare',
       title: 'Супервспышка на Солнце',
       description:
-        'Мощнейший корональный выброс сжёг всю электронику и разрушил озоновый слой. Днём на поверхности смертельный уровень УФ-излучения.',
+        'Мощнейший корональный выброс выжег трансформаторы, спутники и половину озонового слоя за считанные минуты. Днём ультрафиолет выжигает кожу до волдырей, а ночью города тонут в темноте без электричества.\n\nТолько глубокое убежище со своими генераторами спасёт от хаоса и солнечных ожогов.',
       duration: '1.5 года',
-      survivalRate: '22%',
+      theme: 'nuclear',
     },
     {
       id: 'flood',
       title: 'Таяние ледников и Потоп',
       description:
-        'Резкое смещение тектонических плит растопило полярные шапки. Уровень океана поднялся на 80 метров, города ушли под воду.',
+        'Резкое смещение тектонических плит и подводные выбросы метана растопили ледники за считанные месяцы. Океан поднялся на 80 метров — на месте мегаполисов теперь торчат лишь верхушки небоскрёбов и штормовые волны.\n\nВаш герметичный бункер-шлюз выдерживает давление воды, но мест внутри меньше, чем желающих выжить.',
       duration: '2 года',
-      survivalRate: '20%',
+      theme: 'classic',
     },
     {
       id: 'nanobots',
       title: 'Сбой серых наноботов',
       description:
-        'Экспериментальные очистители атмосферы начали бесконтрольно перерабатывать любую органику на поверхности.',
+        'Экспериментальные очистители атмосферы получили битое обновление и начали разбирать на молекулы не только мусор, но и любую органику, до которой дотягиваются.\n\nСеребристая дымка медленно ползёт над землёй, оставляя после себя лишь голый камень и металл.',
       duration: '3 года',
-      survivalRate: '10%',
+      theme: 'cyber',
     },
     {
       id: 'oxygen_drop',
-      title: 'Падение уровня кислорода',
+      title: 'Кислородное голодание планеты',
       description:
-        'Из-за гибели океанического планктона концентрация кислорода в атмосфере упала до 11%. На поверхности невозможно дышать без баллонов.',
+        'После гибели океанического планктона доля кислорода в воздухе упала до 11%. Люди на поверхности задыхаются при каждом шаге, техника глохнет, а мародёры охотятся уже не за едой, а за баллонами.\n\nВнутри бункера работает автономная система регенерации воздуха — если хватит места и спецов для её ремонта.',
       duration: '3 года',
-      survivalRate: '13%',
+      theme: 'bio',
     },
     {
       id: 'ice_age',
       title: 'Смещение оси и Ледниковый период',
       description:
-        'Резкая смена климата заковала континенты в километровый слой льда и вечных метелей.',
+        'Резкий поворот климата превратил умеренный пояс в арктическую пустошь с вечными метелями и температурой за -60°C. Реки промёрзли до дна, а дороги скрылись под многометровыми сугробами.\n\nЕдинственное тепло на сотни километров вокруг — в реакторе этого подземного объекта.',
       duration: '5 лет',
-      survivalRate: '7%',
+      theme: 'classic',
     },
   ],
   bunkerFeatures: [
@@ -441,6 +450,8 @@ export const CLASSIC_PACK: GamePack = {
     CLASSIC_EXTRA_CONTENT
   ),
   adult: CLASSIC_ADULT_CONTENT,
+  absurd: CLASSIC_ABSURD,
+  absurdAdult: CLASSIC_ABSURD_ADULT,
 };
 
 export const FANTASY_PACK: GamePack = {
@@ -454,57 +465,57 @@ export const FANTASY_PACK: GamePack = {
       id: 'dark_lord',
       title: 'Нашествие Повелителя Тьмы',
       description:
-        'Армии нежити и орков сожгли королевства. Только зачарованная подземная цитадель способна укрыть выживших от проклятия.',
+        'Легионы нежити и орд орков сожгли западные королевства до фундамента. Замки пали, дороги перекрыты заставами некромантов, а над землёй висит чёрный дым.\n\nТолько старая зачарованная цитадель способна скрыть вашу разношёрстную группу от проклятых патрулей.',
       duration: '3 года',
-      survivalRate: '11%',
+      theme: 'fantasy',
     },
     {
       id: 'dragon_awakening',
       title: 'Пробуждение Древнего Дракона',
       description:
-        'Небо затянуто огненным пеплом. Выводки виверн и ядовитый драконий смрад делают поверхность смертельной ловушкой.',
+        'Дракон из забытых легенд проснулся в ярости и сжёг половину торговых столиц. Небо затянуто огненным пеплом, выводки виверн охотятся на путников, а колодцы кипят.\n\nПережить пепельные бури можно лишь глубоко под гранитом и рунными печатями.',
       duration: '2 года',
-      survivalRate: '15%',
+      theme: 'fantasy',
     },
     {
       id: 'mana_rift',
       title: 'Великий Разлом Бездны',
       description:
-        'Магический катаклизм разорвал ткань реальности. По земле бродят порождения хаоса и бьют дикие штормы маны.',
+        'Неудачный ритуал Архимага разорвал ткань реальности пополам. На полях бродят порождения хаоса, коровы научились телепортироваться, а дикие штормы маны выворачивают предметы наизнанку.\n\nУбежище с антимагическими стенами — единственное место с нормальной физикой.',
       duration: '4 года',
-      survivalRate: '8%',
+      theme: 'fantasy',
     },
     {
       id: 'undead_plague',
       title: 'Чума Вечной Ночи',
       description:
-        'Солнце исчезло за завесой тьмы, а каждый погибший на поверхности поднимается в рядах легиона мёртвых.',
+        'Солнце исчезло за завесой колдовской тьмы, а каждый павший на поверхности тут же встаёт на службу армии костей. В деревнях горят костры, и никто не доверяет даже собственному брату.\n\nЗа мощными засовами убежища придётся решить, кто достоин доли эля и маны.',
       duration: '2.5 года',
-      survivalRate: '14%',
+      theme: 'eldritch',
     },
     {
       id: 'demon_invasion',
       title: 'Вторжение Легионов Бездны',
       description:
-        'Открылись врата преисподней. Огненные дожди и демонические гончие выжигают города и леса.',
+        'Открылись врата преисподней: огненные дожди, серный туман и демонические гончие выжигают леса и цитадели. Жрецы разбежались, а паладины держат последний рубеж.\n\nВы укрылись в подземном хранилище — главное, чтобы никто из вас не носил проклятую метку.',
       duration: '3 года',
-      survivalRate: '10%',
+      theme: 'eldritch',
     },
     {
       id: 'wild_magic',
-      title: 'Дикая Магия',
+      title: 'Безумие Дикой Магии',
       description:
-        'Боги отвернулись от мира, и каждое заклинание на поверхности вызывает непредсказуемые мутации.',
+        'Боги отвернулись от смертных, и любое заклинание наверху оборачивается непредсказуемыми мутациями, превращая магов в жаб или оживляя сапоги.\n\nВнутри рунной цитадели заклинания ещё поддаются контролю, но места здесь строго ограничены.',
       duration: '3 года',
-      survivalRate: '16%',
+      theme: 'fantasy',
     },
     {
       id: 'frost_giants',
       title: 'Поход Ледяных Великанов',
       description:
-        'Вечная мерзлота наступает с севера. Снежные бури и великаны стирают города с лица земли.',
+        'Вечная мерзлота наступает с северных хребтов: гиганты с ледяными молотами сметают крепостные стены, а метели замораживают реки на лету.\n\nВы спустились в подгорную кузню с вечным огнём, где можно согреться, если не перегрызётесь раньше срока.',
       duration: '4 года',
-      survivalRate: '12%',
+      theme: 'fantasy',
     },
   ],
   bunkerFeatures: [
@@ -762,6 +773,8 @@ export const FANTASY_PACK: GamePack = {
     FANTASY_EXTRA_CONTENT
   ),
   adult: FANTASY_ADULT_CONTENT,
+  absurd: FANTASY_ABSURD,
+  absurdAdult: FANTASY_ABSURD_ADULT,
 };
 
 export const ALL_PACKS: Record<PackId, GamePack> = {
@@ -769,6 +782,7 @@ export const ALL_PACKS: Record<PackId, GamePack> = {
   fantasy: FANTASY_PACK,
   pokemon: POKEMON_PACK,
   fear_hunger: FEAR_HUNGER_PACK,
+  space: SPACE_PACK,
 };
 
 function mergeBonusFields(
@@ -814,51 +828,58 @@ function mergeBonusFields(
 export function mergePacks(
   packIds: PackId[],
   enableAdultContent = false,
-  adultIntensity: AdultIntensity = 'mixed'
+  adultIntensity: AdultIntensity = 'mixed',
+  enableAbsurdContent = false,
+  enableTestCards = false
 ): PackContentBlock {
   const validIds: PackId[] = packIds.filter((id) => Boolean(ALL_PACKS[id]));
   const active = validIds.length > 0 ? validIds.map((id) => ALL_PACKS[id]) : [CLASSIC_PACK];
   const bonusFields = mergeBonusFields(active, enableAdultContent, adultIntensity);
 
-  if (enableAdultContent && adultIntensity === 'only') {
-    const traits = {} as Record<TraitCategory, string[]>;
-    for (const cat of TRAIT_ORDER) {
-      traits[cat] = active.flatMap((p) =>
-        p.adult.traits[cat].length > 0 ? p.adult.traits[cat] : p.traits[cat]
-      );
+  const layerBlocks: OptionalPackLayer[] = [];
+  for (const p of active) {
+    if (enableAdultContent && adultIntensity === 'only') {
+      layerBlocks.push({
+        catastrophes: p.adult.catastrophes.length > 0 ? p.adult.catastrophes : p.catastrophes,
+        bunkerFeatures: p.adult.bunkerFeatures.length > 0 ? p.adult.bunkerFeatures : p.bunkerFeatures,
+        supplies: p.adult.supplies.length > 0 ? p.adult.supplies : p.supplies,
+        traits: Object.fromEntries(
+          TRAIT_ORDER.map((cat) => [
+            cat,
+            p.adult.traits[cat].length > 0 ? p.adult.traits[cat] : p.traits[cat],
+          ])
+        ) as Record<TraitCategory, string[]>,
+      });
+    } else {
+      layerBlocks.push(p);
+      if (enableAdultContent) {
+        const copies = adultIntensity === 'high' ? 4 : 1;
+        for (let i = 0; i < copies; i++) layerBlocks.push(p.adult);
+      }
     }
-    return {
-      catastrophes: active.flatMap((p) =>
-        p.adult.catastrophes.length > 0 ? p.adult.catastrophes : p.catastrophes
-      ),
-      bunkerFeatures: active.flatMap((p) =>
-        p.adult.bunkerFeatures.length > 0 ? p.adult.bunkerFeatures : p.bunkerFeatures
-      ),
-      supplies: active.flatMap((p) =>
-        p.adult.supplies.length > 0 ? p.adult.supplies : p.supplies
-      ),
-      traits,
-      bonusFields,
-    };
+
+    if (enableAbsurdContent) {
+      if (p.absurd) layerBlocks.push(p.absurd);
+      if (enableAdultContent && p.absurdAdult) {
+        const copies = adultIntensity === 'high' ? 2 : 1;
+        for (let i = 0; i < copies; i++) layerBlocks.push(p.absurdAdult);
+      }
+    }
   }
 
-  const blocks: PackContentBlock[] = active.flatMap((p) => {
-    if (!enableAdultContent) return [p];
-    if (adultIntensity === 'high') {
-      return [p, p.adult, p.adult, p.adult, p.adult];
-    }
-    return [p, p.adult];
-  });
+  if (enableTestCards) {
+    layerBlocks.push(TEST_EXPERIMENTAL_CONTENT);
+  }
 
   const traits = {} as Record<TraitCategory, string[]>;
   for (const cat of TRAIT_ORDER) {
-    traits[cat] = blocks.flatMap((b) => b.traits[cat]);
+    traits[cat] = layerBlocks.flatMap((b) => b.traits?.[cat] ?? []);
   }
 
   return {
-    catastrophes: blocks.flatMap((b) => b.catastrophes),
-    bunkerFeatures: blocks.flatMap((b) => b.bunkerFeatures),
-    supplies: blocks.flatMap((b) => b.supplies),
+    catastrophes: layerBlocks.flatMap((b) => b.catastrophes ?? []),
+    bunkerFeatures: layerBlocks.flatMap((b) => b.bunkerFeatures ?? []),
+    supplies: layerBlocks.flatMap((b) => b.supplies ?? []),
     traits,
     bonusFields,
   };
@@ -867,12 +888,16 @@ export function mergePacks(
 export function getSpecialCardPool(
   enableAdultContent = false,
   adultIntensity: AdultIntensity = 'mixed',
-  packs?: PackId[]
+  packs?: PackId[],
+  enableAbsurdContent = false,
+  enableTestCards = false
 ) {
   const matchesPack = (tpl: (typeof SPECIAL_CARD_TEMPLATES)[number]) =>
-    !tpl.packs ||
-    tpl.packs.length === 0 ||
-    (packs !== undefined && tpl.packs.some((p) => packs.includes(p)));
+    (!tpl.packs ||
+      tpl.packs.length === 0 ||
+      (packs !== undefined && tpl.packs.some((p) => packs.includes(p)))) &&
+    (!tpl.isTest || enableTestCards) &&
+    (!tpl.isAbsurd || enableAbsurdContent);
 
   const scoped = SPECIAL_CARD_TEMPLATES.filter(matchesPack);
 

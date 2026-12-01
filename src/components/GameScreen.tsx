@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Clock,
   Eye,
-  Flame,
   LogOut,
   MessageSquare,
   RefreshCw,
@@ -19,7 +18,8 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { getBonusTraitAbility, getTraitAbility } from '../game/abilities';
+import { getAbilityShortBadge, getBonusTraitAbility, getTraitAbility } from '../game/abilities';
+import { mergePacks } from '../game/data';
 import { SKIP_VOTE_ID, evaluateBunkerSurvival } from '../game/engine';
 import { TraitText } from './TraitText';
 import {
@@ -95,6 +95,114 @@ const SHORT_TRAIT_LABELS: Record<TraitCategory, string> = {
   phobia: 'Фобия',
   extra: 'Доп.',
 };
+
+interface CatastropheThemeStyle {
+  label: string;
+  icon: string;
+  accent: string;
+  border: string;
+  background: string;
+}
+
+function getCatastropheThemeStyle(
+  title: string,
+  description: string,
+  explicitTheme?: string
+): CatastropheThemeStyle {
+  const lower = `${title} ${description}`.toLowerCase();
+  const resolved =
+    explicitTheme ??
+    (lower.includes('интернет') || lower.includes('wi-fi') || lower.includes('ии-') || lower.includes('сеть')
+      ? 'cyber'
+      : lower.includes('челнок') || lower.includes('сверхнов') || lower.includes('космос') || lower.includes('орбит')
+        ? 'space'
+        : lower.includes('покемон') || lower.includes('мьюту') || lower.includes('вольторб') || lower.includes('кайогр') || lower.includes('канто')
+          ? 'pokemon'
+          : lower.includes('прехевил') || lower.includes('ма’хабр') || lower.includes('глубин') || lower.includes('страх') || lower.includes('серн') || lower.includes('лун')
+            ? 'eldritch'
+            : lower.includes('вирус') || lower.includes('спор') || lower.includes('чум') || lower.includes('гриб') || lower.includes('эпидем')
+              ? 'bio'
+              : lower.includes('корол') || lower.includes('дракон') || lower.includes('маг') || lower.includes('орк') || lower.includes('суккуб')
+                ? 'fantasy'
+                : lower.includes('ядер') || lower.includes('радиац') || lower.includes('вспыш') || lower.includes('вулкан')
+                  ? 'nuclear'
+                  : 'classic');
+
+  switch (resolved) {
+    case 'cyber':
+      return {
+        label: 'ЦИФРОВОЙ КОЛЛАПС',
+        icon: '📡',
+        accent: '#38bdf8',
+        border: 'rgba(56, 189, 248, 0.5)',
+        background: 'linear-gradient(135deg, rgba(14, 116, 144, 0.22), rgba(15, 23, 42, 0.92))',
+      };
+    case 'space':
+      return {
+        label: 'КОСМИЧЕСКАЯ АВАРИЯ',
+        icon: '🚀',
+        accent: '#818cf8',
+        border: 'rgba(129, 140, 248, 0.55)',
+        background: 'linear-gradient(135deg, rgba(49, 46, 129, 0.28), rgba(11, 15, 25, 0.95))',
+      };
+    case 'pokemon':
+      return {
+        label: 'АНОМАЛИЯ КАНТО',
+        icon: '⚡',
+        accent: '#facc15',
+        border: 'rgba(250, 204, 21, 0.5)',
+        background: 'linear-gradient(135deg, rgba(161, 98, 7, 0.22), rgba(20, 24, 34, 0.94))',
+      };
+    case 'eldritch':
+      return {
+        label: 'ПОДЗЕМНЫЙ КОШМАР',
+        icon: '🕯️',
+        accent: '#fb7185',
+        border: 'rgba(225, 29, 72, 0.55)',
+        background: 'linear-gradient(135deg, rgba(136, 19, 55, 0.25), rgba(13, 15, 22, 0.96))',
+      };
+    case 'bio':
+      return {
+        label: 'БИОЛОГИЧЕСКАЯ УГРОЗА',
+        icon: '☣️',
+        accent: '#4ade80',
+        border: 'rgba(74, 222, 128, 0.45)',
+        background: 'linear-gradient(135deg, rgba(20, 83, 45, 0.24), rgba(13, 19, 28, 0.95))',
+      };
+    case 'fantasy':
+      return {
+        label: 'СМУТНЫЕ ВРЕМЕНА',
+        icon: '👑',
+        accent: '#fbbf24',
+        border: 'rgba(245, 158, 11, 0.5)',
+        background: 'linear-gradient(135deg, rgba(146, 64, 14, 0.25), rgba(18, 22, 31, 0.94))',
+      };
+    case 'nuclear':
+      return {
+        label: 'ГЛОБАЛЬНЫЙ КАТАКЛИЗМ',
+        icon: '☢️',
+        accent: '#fb923c',
+        border: 'rgba(251, 146, 60, 0.5)',
+        background: 'linear-gradient(135deg, rgba(154, 52, 18, 0.24), rgba(15, 20, 28, 0.94))',
+      };
+    case 'absurd':
+      return {
+        label: 'АБСУРДНЫЙ АПОКАЛИПСИС',
+        icon: '🤡',
+        accent: '#f472b6',
+        border: 'rgba(244, 114, 182, 0.5)',
+        background: 'linear-gradient(135deg, rgba(131, 24, 67, 0.22), rgba(15, 20, 30, 0.95))',
+      };
+    default:
+      return {
+        label: 'КАТАСТРОФА',
+        icon: '🔥',
+        accent: '#f87171',
+        border: 'rgba(239, 68, 68, 0.45)',
+        background: 'linear-gradient(135deg, rgba(127, 29, 29, 0.2), rgba(18, 25, 35, 0.95))',
+      };
+  }
+}
 
 export const GameScreen: React.FC<GameScreenProps> = ({
   view,
@@ -667,21 +775,39 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     </div>
   );
 
-  const renderBunkerSection = () => (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {view.catastrophe && (
-        <div className="card" style={{ borderColor: 'rgba(239,68,68,0.4)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#f87171', fontWeight: 700, marginBottom: 6 }}>
-            <Flame size={18} />
-            КАТАСТРОФА: {view.catastrophe.title}
+  const renderBunkerSection = () => {
+    const catTheme = view.catastrophe
+      ? getCatastropheThemeStyle(
+          view.catastrophe.title,
+          view.catastrophe.description,
+          view.catastrophe.theme
+        )
+      : null;
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {view.catastrophe && catTheme && (
+          <div
+            className="card"
+            style={{
+              borderColor: catTheme.border,
+              background: catTheme.background,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: catTheme.accent, fontWeight: 800, fontSize: 15 }}>
+                <span>{catTheme.icon}</span>
+                <span>{catTheme.label}: {view.catastrophe.title}</span>
+              </div>
+              <span className="badge" style={{ borderColor: catTheme.border, color: catTheme.accent }}>
+                ⏱️ Срок изоляции: {view.catastrophe.duration}
+              </span>
+            </div>
+            <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55, whiteSpace: 'pre-line' }}>
+              {view.catastrophe.description}
+            </p>
           </div>
-          <p style={{ margin: '0 0 10px 0', fontSize: 14, lineHeight: 1.5 }}>{view.catastrophe.description}</p>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <span className="badge">Срок в бункере: {view.catastrophe.duration}</span>
-            <span className="badge">Выживаемость снаружи: {view.catastrophe.survivalRate}</span>
-          </div>
-        </div>
-      )}
+        )}
 
       {view.bunker && (() => {
         const visibleCards = view.bunker.cards.filter((bc) => bc.revealed || view.phase === 'game_over');
@@ -750,8 +876,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           </div>
         );
       })()}
-    </div>
-  );
+      </div>
+    );
+  };
 
   const renderChatSection = () => (
     <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1026,6 +1153,119 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           );
         })()}
 
+        {/* Briefing Fullscreen Scene vs Main Game Table */}
+        {view.phase === 'briefing' && view.catastrophe ? (() => {
+          const catTheme = getCatastropheThemeStyle(
+            view.catastrophe.title,
+            view.catastrophe.description,
+            view.catastrophe.theme
+          );
+          const starterCard = view.bunker?.cards.find((c) => c.revealed);
+          return (
+            <div style={{ maxWidth: 820, width: '100%', margin: '6px auto 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div
+                className="card"
+                style={{
+                  borderColor: catTheme.border,
+                  background: catTheme.background,
+                  padding: '22px 24px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 14,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <span
+                    className="badge"
+                    style={{ borderColor: catTheme.border, color: catTheme.accent, fontWeight: 700, fontSize: 12 }}
+                  >
+                    {catTheme.icon} {catTheme.label}
+                  </span>
+                  <span className="badge" style={{ borderColor: catTheme.border }}>
+                    ⏱️ Срок в бункере: <strong style={{ color: 'var(--text)', marginLeft: 4 }}>{view.catastrophe.duration}</strong>
+                  </span>
+                </div>
+
+                <h2 style={{ margin: 0, fontSize: 24, lineHeight: 1.25, color: catTheme.accent }}>
+                  {view.catastrophe.title}
+                </h2>
+
+                <div style={{ fontSize: 15, lineHeight: 1.65, color: 'var(--text)', whiteSpace: 'pre-line' }}>
+                  {view.catastrophe.description}
+                </div>
+              </div>
+
+              {view.bunker && (
+                <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10 }}>
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: 17, display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Shield size={18} color="var(--amber)" />
+                        {view.bunker.title}
+                      </div>
+                      <div style={{ fontSize: 13, color: 'var(--amber)', marginTop: 3 }}>
+                        📍 {view.bunker.location}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <span className="badge">Площадь: {view.bunker.areaSqm} м²</span>
+                      <span className="badge badge-amber">
+                        Мест: {view.bunker.capacity} из {view.players.length}
+                      </span>
+                    </div>
+                  </div>
+
+                  {view.bunker.layoutNote && (
+                    <div style={{ fontSize: 13, color: 'var(--muted)' }}>
+                      {view.bunker.layoutNote}
+                    </div>
+                  )}
+
+                  <div className="card-subtle" style={{ fontSize: 13 }}>
+                    <strong style={{ color: 'var(--amber)' }}>Припасы внутри:</strong> {view.bunker.supplies}
+                  </div>
+
+                  {starterCard && (
+                    <div
+                      className="card-subtle"
+                      style={{
+                        borderColor: starterCard.isThreat ? 'rgba(239,68,68,0.4)' : 'rgba(16,185,129,0.35)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                        <strong style={{ fontSize: 13 }}>{starterCard.title}</strong>
+                        <span className={`badge ${starterCard.isThreat ? 'badge-danger' : 'badge-ok'}`}>
+                          {starterCard.isThreat ? 'Стартовая угроза' : 'Стартовый плюс'}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--muted)' }}>{starterCard.description}</div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+                <div style={{ fontSize: 13, color: 'var(--muted)' }}>
+                  Изучите вводную — персонажи и их характеристики откроются сразу после старта партии.
+                </div>
+                {isHost ? (
+                  <button
+                    className="btn btn-primary"
+                    style={{ padding: '11px 18px', fontSize: 15 }}
+                    onClick={onHostNextPhase}
+                  >
+                    🚪 Войти в бункер и начать игру
+                  </button>
+                ) : (
+                  <span className="badge badge-amber" style={{ padding: '8px 12px' }}>
+                    ⏳ Ожидаем, пока хост начнёт игру…
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })() : (
+        <>
         {/* Desktop 2-column (with right-column tabs) / Mobile tabbed content */}
         <div className="game-layout">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -1135,6 +1375,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             )}
           </button>
         </div>
+        </>
+        )}
       </div>
 
       {/* Special Card Modal */}
@@ -1298,13 +1540,23 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         const visibleCats = TRAIT_ORDER.filter(
           (cat) => enabledSet.has(cat) && !masterTargetPublic?.removedCategories.includes(cat)
         );
+        const mergedPool = mergePacks(
+          view.settings.packs,
+          view.settings.enableAdultContent,
+          view.settings.adultIntensity ?? 'mixed',
+          Boolean(view.settings.enableAbsurdContent),
+          Boolean(view.settings.enableTestCards)
+        );
+        const bonusSuggestions = Array.from(
+          new Set((mergedPool.bonusFields ?? []).flatMap((bf) => bf.pool))
+        );
         return (
           <div className="modal-backdrop" onClick={() => setShowMasterPanel(false)}>
             <div
               className="card"
               style={{
                 width: '100%',
-                maxWidth: 620,
+                maxWidth: 650,
                 maxHeight: '85dvh',
                 display: 'flex',
                 flexDirection: 'column',
@@ -1316,7 +1568,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 <div>
                   <h3 style={{ margin: 0 }}>Мастер-панель хоста</h3>
                   <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                    Редактирование слотов игроков. По умолчанию работает вслепую (без спойлеров).
+                    Вписывайте или выбирайте карты с эффектами вслепую — без спойлера текущих характеристик.
                   </div>
                 </div>
                 <button
@@ -1360,20 +1612,28 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                       const bVals: Record<string, string> = {};
                       for (const b of masterFullPlayer.bonusTraits) bVals[b.id] = b.value;
                       setMasterBonusEdits(bVals);
+                    } else {
+                      setMasterEdits({});
+                      setMasterBonusEdits({});
                     }
                   }}
                 >
                   <Eye size={15} />
-                  {masterRevealSpoilers ? 'Скрыть статы' : 'Показать вручную (спойлер)'}
+                  {masterRevealSpoilers ? 'Скрыть статы (вслепую)' : 'Показать вручную (спойлер)'}
                 </button>
               </div>
 
               <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {visibleCats.map((cat) => {
                   const trait = masterRevealSpoilers ? masterFullPlayer?.traits[cat] : null;
+                  const poolChoices = Array.from(new Set(mergedPool.traits[cat]))
+                    .map((val) => ({ val, badge: getAbilityShortBadge(cat, val) }))
+                    .sort((a, b) => Number(Boolean(b.badge)) - Number(Boolean(a.badge)));
+                  const editVal = masterEdits[cat] ?? (masterRevealSpoilers && trait ? trait.value : '');
+
                   return (
                     <div key={cat} className="card-subtle" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <strong style={{ fontSize: 12, color: 'var(--amber)' }}>
                           {TRAIT_LABELS[cat]}
                         </strong>
@@ -1394,29 +1654,47 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                         </button>
                       </div>
 
-                      {masterRevealSpoilers && trait && (
-                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                          <input
-                            className="input"
-                            style={{ padding: '6px 10px', fontSize: 13 }}
-                            value={masterEdits[cat] ?? trait.value}
-                            onChange={(e) =>
-                              setMasterEdits((prev) => ({ ...prev, [cat]: e.target.value }))
+                      <select
+                        className="input"
+                        style={{ padding: '6px 8px', fontSize: 12 }}
+                        value=""
+                        onChange={(e) => {
+                          if (!e.target.value) return;
+                          setMasterEdits((prev) => ({ ...prev, [cat]: e.target.value }));
+                        }}
+                      >
+                        <option value="">✨ Выбрать карту / эффект из пула…</option>
+                        {poolChoices.map((ch, idx) => (
+                          <option key={idx} value={ch.val}>
+                            {ch.badge ? `[${ch.badge}] ` : ''}{ch.val}
+                          </option>
+                        ))}
+                      </select>
+
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <input
+                          className="input"
+                          style={{ padding: '6px 10px', fontSize: 13 }}
+                          placeholder={masterRevealSpoilers ? 'Значение карты…' : 'Вписать свою или выбранную карту вслепую…'}
+                          value={editVal}
+                          onChange={(e) =>
+                            setMasterEdits((prev) => ({ ...prev, [cat]: e.target.value }))
+                          }
+                        />
+                        <button
+                          className="btn btn-primary"
+                          style={{ padding: '6px 10px', fontSize: 12, flexShrink: 0 }}
+                          disabled={!editVal.trim()}
+                          onClick={() => {
+                            onHostUpdateTrait?.(masterPlayerId, cat, editVal.trim());
+                            if (!masterRevealSpoilers) {
+                              setMasterEdits((prev) => ({ ...prev, [cat]: '' }));
                             }
-                          />
-                          <button
-                            className="btn btn-primary"
-                            style={{ padding: '6px 10px', fontSize: 12 }}
-                            onClick={() =>
-                              onHostUpdateTrait?.(
-                                masterPlayerId,
-                                cat,
-                                masterEdits[cat] ?? trait.value
-                              )
-                            }
-                          >
-                            Сохр.
-                          </button>
+                          }}
+                        >
+                          {masterRevealSpoilers ? 'Сохр.' : 'Заменить'}
+                        </button>
+                        {masterRevealSpoilers && trait && (
                           <button
                             className={`badge ${trait.revealed ? 'badge-ok' : ''}`}
                             style={{ cursor: 'pointer', flexShrink: 0 }}
@@ -1424,15 +1702,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                               onHostUpdateTrait?.(
                                 masterPlayerId,
                                 cat,
-                                masterEdits[cat] ?? trait.value,
+                                editVal.trim() || trait.value,
                                 !trait.revealed
                               )
                             }
                           >
                             {trait.revealed ? 'Открыто' : 'Скрыто'}
                           </button>
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -1442,71 +1720,95 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     <div style={{ fontSize: 12, fontWeight: 700, color: '#34d399', marginTop: 4 }}>
                       Дополнительные и кастомные поля
                     </div>
-                    {masterFullPlayer.bonusTraits.map((bt) => (
-                      <div key={bt.id} className="card-subtle" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                          <strong style={{ fontSize: 12, color: '#34d399' }}>
-                            {bt.label}
-                          </strong>
-                          <button
-                            className="btn btn-outline"
-                            style={{ padding: '4px 10px', fontSize: 12 }}
-                            onClick={() => {
-                              onHostRerollBonusTrait?.(masterPlayerId, bt.id);
-                              if (masterRevealSpoilers && onHostGetPlayer) {
-                                const updated = onHostGetPlayer(masterPlayerId);
-                                const updBonus = updated?.bonusTraits.find((b) => b.id === bt.id);
-                                if (updBonus) {
-                                  setMasterBonusEdits((prev) => ({ ...prev, [bt.id]: updBonus.value }));
+                    {masterFullPlayer.bonusTraits.map((bt) => {
+                      const bEditVal =
+                        masterBonusEdits[bt.id] ?? (masterRevealSpoilers ? bt.value : '');
+                      return (
+                        <div key={bt.id} className="card-subtle" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                            <strong style={{ fontSize: 12, color: '#34d399' }}>
+                              {bt.label}
+                            </strong>
+                            <button
+                              className="btn btn-outline"
+                              style={{ padding: '4px 10px', fontSize: 12 }}
+                              onClick={() => {
+                                onHostRerollBonusTrait?.(masterPlayerId, bt.id);
+                                if (masterRevealSpoilers && onHostGetPlayer) {
+                                  const updated = onHostGetPlayer(masterPlayerId);
+                                  const updBonus = updated?.bonusTraits.find((b) => b.id === bt.id);
+                                  if (updBonus) {
+                                    setMasterBonusEdits((prev) => ({ ...prev, [bt.id]: updBonus.value }));
+                                  }
                                 }
-                              }
-                            }}
-                          >
-                            <RefreshCw size={12} /> Перероллить вслепую
-                          </button>
-                        </div>
+                              }}
+                            >
+                              <RefreshCw size={12} /> Перероллить вслепую
+                            </button>
+                          </div>
 
-                        {masterRevealSpoilers && (
+                          {bonusSuggestions.length > 0 && (
+                            <select
+                              className="input"
+                              style={{ padding: '6px 8px', fontSize: 12 }}
+                              value=""
+                              onChange={(e) => {
+                                if (!e.target.value) return;
+                                setMasterBonusEdits((prev) => ({ ...prev, [bt.id]: e.target.value }));
+                              }}
+                            >
+                              <option value="">✨ Выбрать бонусную карту / эффект…</option>
+                              {bonusSuggestions.map((val, idx) => (
+                                <option key={idx} value={val}>
+                                  {val}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+
                           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                             <input
                               className="input"
                               style={{ padding: '6px 10px', fontSize: 13 }}
-                              value={masterBonusEdits[bt.id] ?? bt.value}
+                              placeholder={masterRevealSpoilers ? 'Значение…' : 'Вписать новое значение вслепую…'}
+                              value={bEditVal}
                               onChange={(e) =>
                                 setMasterBonusEdits((prev) => ({ ...prev, [bt.id]: e.target.value }))
                               }
                             />
                             <button
                               className="btn btn-primary"
-                              style={{ padding: '6px 10px', fontSize: 12 }}
-                              onClick={() =>
-                                onHostUpdateBonusTrait?.(
-                                  masterPlayerId,
-                                  bt.id,
-                                  masterBonusEdits[bt.id] ?? bt.value
-                                )
-                              }
+                              style={{ padding: '6px 10px', fontSize: 12, flexShrink: 0 }}
+                              disabled={!bEditVal.trim()}
+                              onClick={() => {
+                                onHostUpdateBonusTrait?.(masterPlayerId, bt.id, bEditVal.trim());
+                                if (!masterRevealSpoilers) {
+                                  setMasterBonusEdits((prev) => ({ ...prev, [bt.id]: '' }));
+                                }
+                              }}
                             >
-                              Сохр.
+                              {masterRevealSpoilers ? 'Сохр.' : 'Заменить'}
                             </button>
-                            <button
-                              className={`badge ${bt.revealed ? 'badge-ok' : ''}`}
-                              style={{ cursor: 'pointer', flexShrink: 0 }}
-                              onClick={() =>
-                                onHostUpdateBonusTrait?.(
-                                  masterPlayerId,
-                                  bt.id,
-                                  masterBonusEdits[bt.id] ?? bt.value,
-                                  !bt.revealed
-                                )
-                              }
-                            >
-                              {bt.revealed ? 'Открыто' : 'Скрыто'}
-                            </button>
+                            {masterRevealSpoilers && (
+                              <button
+                                className={`badge ${bt.revealed ? 'badge-ok' : ''}`}
+                                style={{ cursor: 'pointer', flexShrink: 0 }}
+                                onClick={() =>
+                                  onHostUpdateBonusTrait?.(
+                                    masterPlayerId,
+                                    bt.id,
+                                    bEditVal.trim() || bt.value,
+                                    !bt.revealed
+                                  )
+                                }
+                              >
+                                {bt.revealed ? 'Открыто' : 'Скрыто'}
+                              </button>
+                            )}
                           </div>
-                        )}
-                      </div>
-                    ))}
+                        </div>
+                      );
+                    })}
                   </>
                 )}
               </div>

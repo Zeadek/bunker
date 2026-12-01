@@ -348,6 +348,11 @@ export function scorePlayer(player: Player | PublicPlayer, onlyRevealed: boolean
     }
     for (const bt of player.bonusTraits) {
       if (onlyRevealed && !bt.revealed) continue;
+      const lower = bt.value.toLowerCase();
+      if (['балласт', 'долг', 'микрокредит', 'мусор', 'дохл', 'обуза'].some((kw) => lower.includes(kw))) {
+        total -= 4;
+        continue;
+      }
       total += scoreTraitCard('extra', bt.value).score;
       if (!player.usedBonusAbilities?.includes(bt.id)) {
         total += abilityUtilityBonus('extra', bt.value);
@@ -364,6 +369,11 @@ export function scorePlayer(player: Player | PublicPlayer, onlyRevealed: boolean
       total += abilityUtilityBonus(cat, val);
     }
     for (const bt of player.revealedBonusTraits) {
+      const lower = bt.value.toLowerCase();
+      if (['балласт', 'долг', 'микрокредит', 'мусор', 'дохл', 'обуза'].some((kw) => lower.includes(kw))) {
+        total -= 4;
+        continue;
+      }
       total += scoreTraitCard('extra', bt.value).score;
       total += abilityUtilityBonus('extra', bt.value);
     }

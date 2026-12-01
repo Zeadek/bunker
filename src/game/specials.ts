@@ -257,6 +257,40 @@ export const SPECIAL_CARD_TEMPLATES: Array<Omit<SpecialCard, 'id' | 'used'>> = [
     needsTargetPlayer: true,
     allowSelfTarget: false,
   },
+  {
+    type: 'uno_reverse',
+    title: 'Карта UNO (Реверс)',
+    description:
+      '🧪 Тест: снимает с вас немоту и даёт неприкосновенность, а выбранному игроку возвращает тишину (лишает голоса) на этот раунд!',
+    isTest: true,
+    needsTargetPlayer: true,
+    allowSelfTarget: false,
+  },
+  {
+    type: 'drag_on_exile',
+    title: 'Схватить за ногу',
+    description:
+      '🧪 Тест: привязываетесь к выбранному игроку на этот раунд — если вас изгонят на голосовании, он вылетает вместе с вами (если без иммунитета)!',
+    isTest: true,
+    needsTargetPlayer: true,
+    allowSelfTarget: false,
+  },
+  {
+    type: 'triple_flip',
+    title: 'Тройное сальто',
+    description:
+      '🧪 Тест: акробатический уворот! Даёт неприкосновенность от изгнания (и срывает чужую хватку, если вас пытались утащить за ногу).',
+    isTest: true,
+  },
+  {
+    type: 'dump_ballast',
+    title: 'Подкинуть балласт',
+    description:
+      '🧪 Тест: подбрасывает выбранному игроку вскрытый бесполезный груз («Долг по микрокредиту» / «Труп крысы»), который портит ему рейтинг и репутацию!',
+    isTest: true,
+    needsTargetPlayer: true,
+    allowSelfTarget: false,
+  },
 ];
 
 export function createSpecialCard(type: SpecialCardType, id: string): SpecialCard {

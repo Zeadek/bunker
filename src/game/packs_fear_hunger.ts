@@ -1,4 +1,5 @@
-import { GamePack } from './types';
+﻿import { GamePack } from './types';
+import { FH_ABSURD, FH_ABSURD_ADULT } from './packs_absurd';
 
 export const FEAR_HUNGER_PACK: GamePack = {
   id: 'fear_hunger',
@@ -12,7 +13,6 @@ export const FEAR_HUNGER_PACK: GamePack = {
       description:
         'Глаз Луны навис над землёй. Сотни горожан сошли с ума, мутируют в лунных скорчеров и охотятся на выживших.',
       duration: '3 года',
-      survivalRate: '8%',
     },
     {
       id: 'fh_depths_ascension',
@@ -20,7 +20,6 @@ export const FEAR_HUNGER_PACK: GamePack = {
       description:
         'Древние врата раскрылись: из-под земли хлынули миасмы, мясные гончие и культ Серного бога.',
       duration: '4 года',
-      survivalRate: '7%',
     },
     {
       id: 'fh_cruel_age',
@@ -28,7 +27,6 @@ export const FEAR_HUNGER_PACK: GamePack = {
       description:
         'Бог Страха и Голода завершил вознесение. Урожай сгнил, а любой свет гаснет быстрее, чем успевает догореть факел.',
       duration: '3.5 года',
-      survivalRate: '10%',
     },
     {
       id: 'fh_miasma_fog',
@@ -36,7 +34,6 @@ export const FEAR_HUNGER_PACK: GamePack = {
       description:
         'Зелёные испарения из катакомб сжигают лёгкие и сводят разум с ума за считанные часы.',
       duration: '2 года',
-      survivalRate: '12%',
     },
     {
       id: 'fh_sulfur_eclipse',
@@ -44,7 +41,6 @@ export const FEAR_HUNGER_PACK: GamePack = {
       description:
         'Небо затянуло пеплом и жаром. На поверхности выживают лишь те, кто заперся глубоко под камнем.',
       duration: '3 года',
-      survivalRate: '9%',
     },
     {
       id: 'fh_harvest_night',
@@ -52,7 +48,6 @@ export const FEAR_HUNGER_PACK: GamePack = {
       description:
         'По городам бродят сшитые из тел чудовища и жрецы, собирающие плоть для ритуалов Сильвиан.',
       duration: '2.5 года',
-      survivalRate: '11%',
     },
   ],
   bunkerFeatures: [
@@ -279,7 +274,6 @@ export const FEAR_HUNGER_PACK: GamePack = {
         description:
           'Культ Сильвиан захватил поверхность: все жители городов втянуты в бесконечные кровавые оргии под землёй и наверху.',
         duration: '2 года',
-        survivalRate: '10%',
         isAdult: true,
       },
       {
@@ -288,7 +282,6 @@ export const FEAR_HUNGER_PACK: GamePack = {
         description:
           'Искажённые тюремщики вышли из подземелий, и каждому встречному грозит участь куда хуже быстрой смерти.',
         duration: '3 года',
-        survivalRate: '6%',
         isAdult: true,
       },
     ],
@@ -371,4 +364,6 @@ export const FEAR_HUNGER_PACK: GamePack = {
       ],
     },
   },
+  absurd: FH_ABSURD,
+  absurdAdult: FH_ABSURD_ADULT,
 };
