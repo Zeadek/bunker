@@ -1917,6 +1917,9 @@ export function useSpecialCard(
       if (!target || !category) {
         return { state, error: 'Выберите игрока и характеристику для удаления.' };
       }
+      if (category === 'biology' || category === 'physiology' || category === 'health') {
+        return { state, error: 'Биологию, физиологию и здоровье нельзя удалить шредером.' };
+      }
       if (target.traits[category].removed) {
         return { state, error: 'Эта характеристика уже удалена.' };
       }

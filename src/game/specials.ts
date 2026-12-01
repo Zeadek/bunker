@@ -110,7 +110,7 @@ export const SPECIAL_CARD_TEMPLATES: Array<Omit<SpecialCard, 'id' | 'used'>> = [
   {
     type: 'remove_trait',
     title: 'Шредер досье',
-    description: 'Безвозвратно удаляет указанную характеристику у выбранного игрока или у себя!',
+    description: 'Безвозвратно удаляет указанную социальную или вещевую характеристику у выбранного игрока (кроме биологии и здоровья).',
     needsTargetPlayer: true,
     allowSelfTarget: true,
     needsTraitCategory: true,

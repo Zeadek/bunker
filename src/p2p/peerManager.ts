@@ -15,6 +15,8 @@ export interface SignalingConfig {
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:global.stun.twilio.com:3478' },
   // Public fallback TURN relays for strict mobile CGNAT / basement connections
   {
@@ -116,6 +118,7 @@ export class HostPeerSession {
   private connections = new Map<string, DataConnection>(); // playerId -> conn
   private connToPlayer = new Map<string, string>(); // conn.peer -> playerId
   private destroyed = false;
+  private ready = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -132,6 +135,7 @@ export class HostPeerSession {
     this.peer = createPeerInstance(`bunker-p2p-${roomCode}`, signaling);
 
     this.peer.on('open', () => {
+      this.ready = true;
       this.handlers.onReady();
     });
 
@@ -193,7 +197,11 @@ export class HostPeerSession {
     this.peer.on('error', (err) => {
       if (this.destroyed) return;
       if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
-        return; // handled by disconnected/reconnect
+        if (this.ready) return; // handled by disconnected/reconnect
+        this.handlers.onError(
+          'Сервер подключения недоступен из вашей сети. Смените сеть (Wi-Fi / 4G), проверьте VPN или укажите свой сервер в настройках.'
+        );
+        return;
       }
       this.handlers.onError(`Ошибка комнаты: ${err.message || err.type}`);
     });
@@ -309,11 +317,30 @@ export class ClientPeerSession {
       if (this.destroyed) return;
       if (err.type === 'peer-unavailable') {
         if (this.attempt < MAX_CONNECT_ATTEMPTS) {
-          this.scheduleRetry('Хост пока не найден');
+          this.scheduleRetry('Комната пока не найдена');
           return;
         }
         this.clearTimers();
-        this.handlers.onError('Комната не найдена. Проверьте код или доступность хоста.');
+        this.handlers.onError('Комната не найдена. Проверьте код или доступность создателя комнаты.');
+        this.destroy();
+        return;
+      }
+
+      if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
+        if (this.opened) return; // WebRTC data channel is already active
+        if (this.attempt < MAX_CONNECT_ATTEMPTS) {
+          try {
+            this.peer.destroy();
+          } catch {
+            // ignore
+          }
+          this.scheduleRetry('Сбой сервера подключения');
+          return;
+        }
+        this.clearTimers();
+        this.handlers.onError(
+          'Сервер подключения недоступен из вашей сети. Смените сеть (Wi-Fi / 4G), проверьте VPN или укажите свой сервер в настройках.'
+        );
         this.destroy();
         return;
       }

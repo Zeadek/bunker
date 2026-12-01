@@ -90,7 +90,7 @@ body {
 }
 
 .game-container {
-  max-width: 1440px;
+  max-width: 1020px;
 }
 
 .card {
@@ -297,6 +297,46 @@ body {
   background: #c4b5fd;
 }
 
+/* Range Slider */
+.range-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: #222e42;
+  outline: none;
+  cursor: pointer;
+}
+
+.range-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--amber);
+  border: 2px solid #080b10;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+.range-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+  background: var(--amber-bright);
+}
+
+.range-slider::-moz-range-thumb {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--amber);
+  border: 2px solid #080b10;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
 .badge {
   display: inline-flex;
   align-items: center;
@@ -425,6 +465,41 @@ body {
   }
 }
 
+/* Briefing Asymmetric Split */
+.briefing-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+}
+
+@media (min-width: 760px) {
+  .briefing-split {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
+    align-items: stretch;
+  }
+}
+
+/* Desktop Panel Carousel Bar */
+.carousel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.carousel-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
 /* Game Grids & Responsive Columns */
 .game-layout {
   display: grid;
@@ -438,20 +513,6 @@ body {
   flex-direction: column;
   gap: 14px;
   min-width: 0;
-}
-
-@media (min-width: 960px) and (max-width: 1239px) {
-  .game-layout {
-    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
-    align-items: start;
-  }
-}
-
-@media (min-width: 1240px) {
-  .game-layout {
-    grid-template-columns: minmax(0, 1.18fr) minmax(0, 1.02fr) minmax(0, 0.9fr);
-    align-items: start;
-  }
 }
 
 .traits-grid {

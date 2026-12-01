@@ -264,9 +264,13 @@ describe('Bunker game engine', () => {
         p.id === 'p1' ? { ...p, specialCards: [card] } : p
       ),
     };
+    const blockedBio = useSpecialCard(cardState, 'p1', 'sc-rem', 'p3', 'biology');
+    expect(blockedBio.error).toBeTruthy();
+
     const removedRes = useSpecialCard(cardState, 'p1', 'sc-rem', 'p3', 'hobby');
     expect(removedRes.error).toBeUndefined();
     expect(removedRes.state.players[2].traits.hobby.removed).toBe(true);
+    expect(removedRes.state.players[0].traits.hobby.removed).toBeFalsy();
   });
 
   it('supports silence_vote / bribe_bunker, sabotage_bunker, and clone_trait', () => {

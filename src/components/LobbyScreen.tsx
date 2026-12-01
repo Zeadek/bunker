@@ -3,8 +3,6 @@ import {
   ArrowLeft,
   Bot,
   Check,
-  ChevronDown,
-  ChevronRight,
   Copy,
   Eye,
   Flame,
@@ -80,7 +78,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [inspectFilter, setInspectFilter] = useState<'all' | 'adult' | 'absurd' | 'test'>('all');
   const [newFieldLabel, setNewFieldLabel] = useState('');
   const [newFieldPool, setNewFieldPool] = useState('');
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'main' | 'advanced'>('main');
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -193,48 +191,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   Игроки ({view.players.length} / {view.settings.maxPlayers})
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  {isHost && (
-                    <label
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 5,
-                        fontSize: 11.5,
-                        color: 'var(--muted)',
-                        background: 'var(--bg-elevated)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 8,
-                        padding: '3px 7px',
-                      }}
-                      title="Шанс появления редкого особого бота"
-                    >
-                      <span>★ Особый:</span>
-                      <select
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: 'var(--amber-bright)',
-                          fontSize: 12,
-                          fontWeight: 700,
-                          outline: 'none',
-                          cursor: 'pointer',
-                        }}
-                        aria-label="Шанс появления особого бота"
-                        value={String(view.settings.easterEggBotChance ?? 0.05)}
-                        onChange={(e) =>
-                          onUpdateSettings({
-                            ...view.settings,
-                            easterEggBotChance: Number(e.target.value),
-                          })
-                        }
-                      >
-                        <option value="0">0%</option>
-                        <option value="0.05">5%</option>
-                        <option value="0.25">25%</option>
-                        <option value="1">100%</option>
-                      </select>
-                    </label>
-                  )}
                   {isHost && onAddBot && (
                     <button
                       type="button"
@@ -440,95 +396,133 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           {isHost && (
             <div className="lobby-col">
               <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div style={{ fontWeight: 700 }}>Настройки партии</div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>Режим игры:</span>
-                  {(
-                    [
-                      { id: 'classic', label: 'Классический Бункер', icon: <Shield size={14} /> },
-                      { id: 'combo', label: 'Блиц-драфт', icon: <Zap size={14} /> },
-                    ] as const
-                  ).map((mode) => {
-                    const active = (view.settings.gameMode ?? 'classic') === mode.id;
-                    return (
-                      <button
-                        key={mode.id}
-                        type="button"
-                        className={`btn ${active ? 'btn-primary' : 'btn-outline'}`}
-                        style={{ padding: '6px 12px', fontSize: 13 }}
-                        onClick={() =>
-                          onUpdateSettings({
-                            ...view.settings,
-                            gameMode: mode.id,
-                            comboRounds: view.settings.comboRounds ?? 5,
-                          })
-                        }
-                      >
-                        {mode.icon}
-                        {mode.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                {(view.settings.gameMode ?? 'classic') === 'combo' && (
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 12, color: 'var(--muted)' }}>Раундов в блиц-драфте:</span>
-                    {[3, 5, 7].map((cnt) => (
-                      <button
-                        key={cnt}
-                        type="button"
-                        className={`btn ${(view.settings.comboRounds ?? 5) === cnt ? 'btn-primary' : 'btn-outline'}`}
-                        style={{ padding: '4px 10px', fontSize: 12 }}
-                        onClick={() => onUpdateSettings({ ...view.settings, comboRounds: cnt })}
-                      >
-                        {cnt} раундов
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
-                  <div>
-                    <label style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <span>
-                        Мест в бункере (0 = авто {computeAutoBunkerSeats(view.players.length, view.settings.packs)})
-                      </span>
-                      {view.settings.packs.includes('fear_hunger') && view.settings.bunkerSeats === 0 && (
-                        <span className="badge badge-danger" style={{ fontSize: 10, padding: '1px 6px' }}>
-                          🩸 F&H (~1/3)
-                        </span>
-                      )}
-                    </label>
-                    <input
-                      className="input"
-                      type="number"
-                      min={0}
-                      max={Math.max(1, view.players.length - 1)}
-                      value={view.settings.bunkerSeats}
-                      onChange={(e) =>
-                        onUpdateSettings({
-                          ...view.settings,
-                          bunkerSeats: Math.max(0, Number(e.target.value) || 0),
-                        })
-                      }
-                    />
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 12, color: 'var(--muted)' }}>Спецкарт на игрока (0–5)</label>
-                    <input
-                      className="input"
-                      type="number"
-                      min={0}
-                      max={5}
-                      value={view.settings.specialCardsPerPlayer ?? 2}
-                      onChange={(e) =>
-                        onUpdateSettings({
-                          ...view.settings,
-                          specialCardsPerPlayer: Math.max(0, Math.min(5, Number(e.target.value) || 0)),
-                        })
-                      }
-                    />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <div style={{ fontWeight: 700 }}>Настройки партии</div>
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      gap: 4,
+                      background: 'var(--bg-elevated)',
+                      padding: 4,
+                      borderRadius: 10,
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className={`btn ${settingsTab === 'main' ? 'btn-primary' : 'btn-outline'}`}
+                      style={{ padding: '5px 11px', fontSize: 12, border: 'none' }}
+                      onClick={() => setSettingsTab('main')}
+                    >
+                      Основные
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${settingsTab === 'advanced' ? 'btn-primary' : 'btn-outline'}`}
+                      style={{ padding: '5px 11px', fontSize: 12, border: 'none' }}
+                      onClick={() => setSettingsTab('advanced')}
+                    >
+                      <Settings size={13} /> Таймеры и поля
+                    </button>
                   </div>
                 </div>
+
+                {settingsTab === 'main' ? (
+                  <>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>Режим:</span>
+                      {(
+                        [
+                          { id: 'classic', label: 'Классический Бункер', icon: <Shield size={14} /> },
+                          { id: 'combo', label: 'Блиц-драфт', icon: <Zap size={14} /> },
+                        ] as const
+                      ).map((mode) => {
+                        const active = (view.settings.gameMode ?? 'classic') === mode.id;
+                        return (
+                          <button
+                            key={mode.id}
+                            type="button"
+                            className={`btn ${active ? 'btn-primary' : 'btn-outline'}`}
+                            style={{ padding: '6px 12px', fontSize: 13 }}
+                            onClick={() =>
+                              onUpdateSettings({
+                                ...view.settings,
+                                gameMode: mode.id,
+                                comboRounds: view.settings.comboRounds ?? 5,
+                              })
+                            }
+                          >
+                            {mode.icon}
+                            {mode.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {(view.settings.gameMode ?? 'classic') === 'combo' && (
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: 12, color: 'var(--muted)' }}>Раундов в блиц-драфте:</span>
+                        {[3, 5, 7].map((cnt) => (
+                          <button
+                            key={cnt}
+                            type="button"
+                            className={`btn ${(view.settings.comboRounds ?? 5) === cnt ? 'btn-primary' : 'btn-outline'}`}
+                            style={{ padding: '4px 10px', fontSize: 12 }}
+                            onClick={() => onUpdateSettings({ ...view.settings, comboRounds: cnt })}
+                          >
+                            {cnt} раундов
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
+                      <div className="card-subtle" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 600 }}>Мест в бункере</span>
+                          <span className="badge badge-amber" style={{ fontSize: 11.5 }}>
+                            {view.settings.bunkerSeats === 0
+                              ? `Авто (${computeAutoBunkerSeats(view.players.length, view.settings.packs)})`
+                              : view.settings.bunkerSeats}
+                          </span>
+                        </div>
+                        <input
+                          className="range-slider"
+                          type="range"
+                          min={0}
+                          max={Math.max(1, view.players.length - 1)}
+                          value={Math.min(view.settings.bunkerSeats, Math.max(1, view.players.length - 1))}
+                          onChange={(e) =>
+                            onUpdateSettings({
+                              ...view.settings,
+                              bunkerSeats: Number(e.target.value) || 0,
+                            })
+                          }
+                        />
+                      </div>
+
+                      <div className="card-subtle" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 600 }}>Спецкарт на игрока</span>
+                          <span className="badge badge-amber" style={{ fontSize: 11.5 }}>
+                            {view.settings.specialCardsPerPlayer ?? 2}
+                          </span>
+                        </div>
+                        <input
+                          className="range-slider"
+                          type="range"
+                          min={0}
+                          max={5}
+                          value={view.settings.specialCardsPerPlayer ?? 2}
+                          onChange={(e) =>
+                            onUpdateSettings({
+                              ...view.settings,
+                              specialCardsPerPlayer: Number(e.target.value) || 0,
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
 
                 {/* 18+ toggle & intensity */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -667,51 +661,50 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     </span>
                   </label>
                 </div>
-
-                {/* Collapsible Advanced Settings */}
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  style={{ justifyContent: 'space-between', width: '100%', padding: '9px 12px' }}
-                  onClick={() => setShowAdvanced((v) => !v)}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    <Settings size={15} /> Расширенные настройки
-                  </span>
-                  {showAdvanced ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                </button>
-
-                {showAdvanced && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 4 }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
-                      <div>
-                        <label style={{ fontSize: 12, color: 'var(--muted)' }}>Таймер хода (сек, 0 = без)</label>
+                  </>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
+                      <div className="card-subtle" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 600 }}>Таймер хода</span>
+                          <span className="badge badge-amber" style={{ fontSize: 11.5 }}>
+                            {view.settings.turnSeconds === 0 ? 'Без таймера' : `${view.settings.turnSeconds} сек`}
+                          </span>
+                        </div>
                         <input
-                          className="input"
-                          type="number"
+                          className="range-slider"
+                          type="range"
                           min={0}
-                          max={300}
-                          value={view.settings.turnSeconds}
+                          max={180}
+                          step={15}
+                          value={Math.min(180, view.settings.turnSeconds)}
                           onChange={(e) =>
                             onUpdateSettings({
                               ...view.settings,
-                              turnSeconds: Math.max(0, Number(e.target.value) || 0),
+                              turnSeconds: Number(e.target.value) || 0,
                             })
                           }
                         />
                       </div>
-                      <div>
-                        <label style={{ fontSize: 12, color: 'var(--muted)' }}>Обсуждение (сек)</label>
+                      <div className="card-subtle" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 600 }}>Обсуждение</span>
+                          <span className="badge badge-amber" style={{ fontSize: 11.5 }}>
+                            {view.settings.discussionSeconds === 0 ? 'Без таймера' : `${view.settings.discussionSeconds} сек`}
+                          </span>
+                        </div>
                         <input
-                          className="input"
-                          type="number"
+                          className="range-slider"
+                          type="range"
                           min={0}
-                          max={600}
-                          value={view.settings.discussionSeconds}
+                          max={300}
+                          step={15}
+                          value={Math.min(300, view.settings.discussionSeconds)}
                           onChange={(e) =>
                             onUpdateSettings({
                               ...view.settings,
-                              discussionSeconds: Math.max(0, Number(e.target.value) || 0),
+                              discussionSeconds: Number(e.target.value) || 0,
                             })
                           }
                         />
@@ -879,34 +872,36 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <strong style={{ fontSize: 15 }}>{pack.name}</strong>
-                      <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          style={{ padding: '5px 10px', fontSize: 12 }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setInspectTab('profession');
-                            setInspectPack(pack);
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                        <span
+                          style={{
+                            width: 20,
+                            height: 20,
+                            borderRadius: 6,
+                            display: 'grid',
+                            placeItems: 'center',
+                            border: selected ? '1px solid var(--amber)' : '1px solid var(--border-strong)',
+                            background: selected ? 'var(--amber)' : 'transparent',
+                            color: '#080b10',
+                            flexShrink: 0,
                           }}
                         >
-                          <Eye size={13} /> Состав
-                        </button>
-                        {isHost && (
-                          <button
-                            type="button"
-                            className={`btn ${selected ? 'btn-primary' : 'btn-outline'}`}
-                            style={{ padding: '5px 12px', fontSize: 12 }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              togglePack(pack.id);
-                            }}
-                          >
-                            {selected ? 'Включён' : 'Выбрать'}
-                          </button>
-                        )}
+                          {selected && <Check size={13} strokeWidth={3} />}
+                        </span>
+                        <strong style={{ fontSize: 15 }}>{pack.name}</strong>
                       </div>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ padding: '5px 10px', fontSize: 12, flexShrink: 0 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setInspectTab('profession');
+                          setInspectPack(pack);
+                        }}
+                      >
+                        <Eye size={13} /> Состав
+                      </button>
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--muted)' }}>{pack.description}</div>
                   </div>

@@ -3,10 +3,13 @@ import {
   AlertTriangle,
   Bot,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Eye,
   LogOut,
   MessageSquare,
+  Play,
   RefreshCw,
   RotateCcw,
   ScrollText,
@@ -241,13 +244,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   onHostUpdateBonusTrait,
   onLeave,
 }) => {
-  const [mobileTab, setMobileTab] = useState<'me' | 'players' | 'bunker' | 'chat'>('me');
-  const [rightTab, setRightTab] = useState<'players' | 'bunker' | 'chat'>('bunker');
+  const PANEL_ORDER = ['me', 'players', 'bunker', 'chat'] as const;
+  type GamePanel = (typeof PANEL_ORDER)[number];
+
+  const [activePanel, setActivePanel] = useState<GamePanel>('me');
+  const [mySubTab, setMySubTab] = useState<'traits' | 'cards'>('traits');
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 960 : true
-  );
-  const [isWideDesktop, setIsWideDesktop] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1240 : false
   );
   const [showExiledDossier, setShowExiledDossier] = useState(false);
   const [showDeadPlayers, setShowDeadPlayers] = useState(false);
@@ -272,16 +275,31 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [masterBonusEdits, setMasterBonusEdits] = useState<Record<string, string>>({});
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
+  const stepPanel = (delta: -1 | 1) => {
+    setActivePanel((prev) => {
+      const idx = PANEL_ORDER.indexOf(prev);
+      const nextIdx = (idx + delta + PANEL_ORDER.length) % PANEL_ORDER.length;
+      return PANEL_ORDER[nextIdx];
+    });
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (activeSpecial) setActiveSpecial(null);
-      else if (activeAbility) setActiveAbility(null);
-      else if (showMasterPanel) setShowMasterPanel(false);
+      if (e.key === 'Escape') {
+        if (activeSpecial) setActiveSpecial(null);
+        else if (activeAbility) setActiveAbility(null);
+        else if (showMasterPanel) setShowMasterPanel(false);
+        return;
+      }
+      if (activeSpecial || activeAbility || showMasterPanel || view.phase === 'briefing') return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'ArrowLeft') stepPanel(-1);
+      else if (e.key === 'ArrowRight') stepPanel(1);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeSpecial, activeAbility, showMasterPanel]);
+  }, [activeSpecial, activeAbility, showMasterPanel, view.phase]);
 
   useEffect(() => {
     if (!view.phaseEndsAt) {
@@ -300,25 +318,20 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   useEffect(() => {
     const onResize = () => {
       setIsDesktop(window.innerWidth >= 960);
-      setIsWideDesktop(window.innerWidth >= 1240);
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
   useEffect(() => {
-    if (view.phase === 'briefing') setRightTab('bunker');
-    else if (
-      view.phase === 'reveal' ||
-      view.phase === 'voting' ||
-      view.phase === 'round_result' ||
-      view.phase === 'game_over'
-    ) {
-      setRightTab('players');
+    if (view.phase === 'reveal') {
+      setActivePanel('me');
+    } else if (view.phase === 'voting' || view.phase === 'round_result' || view.phase === 'game_over') {
+      setActivePanel('players');
     }
   }, [view.phase]);
 
-  const isChatOpen = isWideDesktop || (isDesktop ? rightTab === 'chat' : mobileTab === 'chat');
+  const isChatOpen = activePanel === 'chat';
 
   useEffect(() => {
     if (isChatOpen) {
@@ -343,11 +356,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       return;
     }
     const allowSelf = card.allowSelfTarget !== false;
+    const preferOther = card.type === 'remove_trait' || card.type === 'reroll_target_trait';
     const firstTarget = card.allowDeadTarget
       ? view.players.find((p) => !p.alive && p.id !== me?.id)?.id ?? ''
-      : allowSelf
-        ? me?.id ?? view.players.find((p) => p.alive)?.id ?? ''
-        : view.players.find((p) => p.alive && p.id !== me?.id)?.id ?? '';
+      : !allowSelf || preferOther
+        ? view.players.find((p) => p.alive && p.id !== me?.id)?.id ?? (allowSelf ? me?.id ?? '' : '')
+        : me?.id ?? view.players.find((p) => p.alive)?.id ?? '';
     setTargetPlayerId(firstTarget);
     setTargetCategory('profession');
     setActiveSpecial(card);
@@ -432,6 +446,27 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
       {me && (me.alive || showExiledDossier) && (
         <>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={`btn ${mySubTab === 'traits' ? 'btn-amber' : 'btn-outline'}`}
+              style={{ padding: '5px 12px', fontSize: 12.5 }}
+              onClick={() => setMySubTab('traits')}
+            >
+              Характеристики
+            </button>
+            <button
+              type="button"
+              className={`btn ${mySubTab === 'cards' ? 'btn-amber' : 'btn-outline'}`}
+              style={{ padding: '5px 12px', fontSize: 12.5 }}
+              onClick={() => setMySubTab('cards')}
+            >
+              <Sparkles size={13} />
+              Спецкарты и трофеи ({me.specialCards.filter((s) => !s.used).length + (me.bonusTraits?.length ?? 0)})
+            </button>
+          </div>
+
+          {mySubTab === 'traits' && (
           <div className="traits-grid">
             {TRAIT_ORDER.map((cat) => {
               const trait = me.traits[cat];
@@ -537,7 +572,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               );
             })}
           </div>
+          )}
 
+          {mySubTab === 'cards' && (
+          <>
           {me.bonusTraits && me.bonusTraits.length > 0 && (
             <div style={{ marginTop: 4 }}>
               <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8, color: '#34d399' }}>
@@ -681,6 +719,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               ))}
             </div>
           </div>
+          </>
+          )}
         </>
       )}
     </div>
@@ -738,7 +778,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           ))}
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 10 }}>
           {view.players
             .filter((p) => p.alive || showDeadPlayers)
             .sort((a, b) => Number(b.alive) - Number(a.alive))
@@ -918,7 +958,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             </div>
 
             {/* Revealed Bunker Event/Feature Cards + Hidden Counter */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                 <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase' }}>
                   Особенности и угрозы
@@ -1002,7 +1042,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         <div
           ref={chatScrollRef}
           style={{
-            height: isWideDesktop ? 235 : 260,
+            height: isDesktop ? 360 : 280,
             overflowY: 'auto',
             display: 'flex',
             flexDirection: 'column',
@@ -1158,7 +1198,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
       <div className="container game-container" style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
         {/* 1-line System Event Ticker */}
-        {latestSystemEvent && (
+        {latestSystemEvent && view.phase !== 'briefing' && (
           <div className="ticker-bar" title={latestSystemEvent}>
             ⚡ {latestSystemEvent}
           </div>
@@ -1314,13 +1354,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           );
           const starterCard = view.bunker?.cards.find((c) => c.revealed);
           return (
-            <div style={{ maxWidth: 820, width: '100%', margin: '6px auto 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ maxWidth: 940, width: '100%', margin: '8px auto 28px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {/* Dominant World-Scale Threat Banner */}
               <div
                 className="card"
                 style={{
                   borderColor: catTheme.border,
+                  borderLeft: `4px solid ${catTheme.accent}`,
                   background: catTheme.background,
-                  padding: '22px 24px',
+                  padding: '24px 26px',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 14,
@@ -1329,182 +1371,204 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   <span
                     className="badge"
-                    style={{ borderColor: catTheme.border, color: catTheme.accent, fontWeight: 700, fontSize: 12 }}
+                    style={{ borderColor: catTheme.border, color: catTheme.accent, fontWeight: 800, fontSize: 12, letterSpacing: 0.6 }}
                   >
                     {catTheme.icon} {catTheme.label}
                   </span>
-                  <span className="badge" style={{ borderColor: catTheme.border }}>
-                    ⏱️ Срок в бункере: <strong style={{ color: 'var(--text)', marginLeft: 4 }}>{view.catastrophe.duration}</strong>
+                  <span className="badge" style={{ borderColor: catTheme.border, fontSize: 13, padding: '5px 12px' }}>
+                    Изоляция: <strong style={{ color: 'var(--text)', marginLeft: 4 }}>{view.catastrophe.duration}</strong>
                   </span>
                 </div>
 
-                <h2 style={{ margin: 0, fontSize: 24, lineHeight: 1.25, color: catTheme.accent }}>
+                <h2 style={{ margin: 0, fontSize: 28, lineHeight: 1.2, color: catTheme.accent }}>
                   {view.catastrophe.title}
                 </h2>
 
-                <div style={{ fontSize: 15, lineHeight: 1.65, color: 'var(--text)', whiteSpace: 'pre-line' }}>
+                <div style={{ fontSize: 15.5, lineHeight: 1.65, color: 'var(--text)', whiteSpace: 'pre-line', maxWidth: 780 }}>
                   {view.catastrophe.description}
                 </div>
               </div>
 
-              {view.bunker && (
-                <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10 }}>
-                    <div>
-                      <div style={{ fontWeight: 800, fontSize: 17, display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <Shield size={18} color="var(--amber)" />
-                        {view.bunker.title}
+              {/* Compact Technical Bunker Passport + Entry Control */}
+              <div className="briefing-split">
+                {view.bunker && (
+                  <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '16px 18px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8 }}>
+                      <div>
+                        <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: 0.9, color: 'var(--muted)', textTransform: 'uppercase' }}>
+                          Убежище
+                        </div>
+                        <div style={{ fontWeight: 800, fontSize: 16, display: 'flex', alignItems: 'center', gap: 7, marginTop: 2 }}>
+                          <Shield size={16} color="var(--amber)" />
+                          {view.bunker.title}
+                        </div>
+                        <div style={{ fontSize: 12.5, color: 'var(--amber)', marginTop: 2 }}>
+                          {view.bunker.location}
+                        </div>
                       </div>
-                      <div style={{ fontSize: 13, color: 'var(--amber)', marginTop: 3 }}>
-                        📍 {view.bunker.location}
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      <span className="badge">Площадь: {view.bunker.areaSqm} м²</span>
-                      <span className="badge badge-amber">
-                        Мест: {view.bunker.capacity} из {view.players.length}
-                      </span>
-                    </div>
-                  </div>
-
-                  {view.bunker.layoutNote && (
-                    <div style={{ fontSize: 13, color: 'var(--muted)' }}>
-                      {view.bunker.layoutNote}
-                    </div>
-                  )}
-
-                  <div className="card-subtle" style={{ fontSize: 13 }}>
-                    <strong style={{ color: 'var(--amber)' }}>Припасы внутри:</strong> {view.bunker.supplies}
-                  </div>
-
-                  {starterCard && (
-                    <div
-                      className="card-subtle"
-                      style={{
-                        borderColor: starterCard.isThreat ? 'rgba(239,68,68,0.4)' : 'rgba(16,185,129,0.35)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                        <strong style={{ fontSize: 13 }}>{starterCard.title}</strong>
-                        <span className={`badge ${starterCard.isThreat ? 'badge-danger' : 'badge-ok'}`}>
-                          {starterCard.isThreat ? 'Стартовая угроза' : 'Стартовый плюс'}
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <span className="badge">{view.bunker.areaSqm} м²</span>
+                        <span className="badge badge-amber">
+                          Мест: {view.bunker.capacity} из {view.players.length}
                         </span>
                       </div>
-                      <div style={{ fontSize: 12, color: 'var(--muted)' }}>{starterCard.description}</div>
+                    </div>
+
+                    {view.bunker.layoutNote && (
+                      <div style={{ fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.45 }}>
+                        {view.bunker.layoutNote}
+                      </div>
+                    )}
+
+                    <div style={{ fontSize: 12.5, color: 'var(--muted)', borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+                      <strong style={{ color: 'var(--text)' }}>Припасы:</strong> {view.bunker.supplies}
+                    </div>
+
+                    {starterCard && (
+                      <div
+                        className="card-subtle"
+                        style={{
+                          padding: '8px 11px',
+                          borderColor: starterCard.isThreat ? 'rgba(239,68,68,0.4)' : 'rgba(16,185,129,0.35)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 3 }}>
+                          <strong style={{ fontSize: 12.5 }}>{starterCard.title}</strong>
+                          <span className={`badge ${starterCard.isThreat ? 'badge-danger' : 'badge-ok'}`} style={{ fontSize: 11 }}>
+                            {starterCard.isThreat ? 'Стартовая угроза' : 'Стартовый плюс'}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>{starterCard.description}</div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div
+                  className="card"
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: 14,
+                    padding: '18px 20px',
+                    borderColor: 'rgba(245, 158, 11, 0.25)',
+                  }}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ fontWeight: 700, fontSize: 15 }}>Вход в бункер</div>
+                    <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
+                      Изучите катастрофу и характеристики убежища. Досье игроков откроются сразу после начала партии.
+                    </div>
+                  </div>
+                  {isHost ? (
+                    <button
+                      className="btn btn-primary"
+                      style={{ width: '100%', padding: '12px 16px', fontSize: 15 }}
+                      onClick={onHostNextPhase}
+                    >
+                      <Play size={16} /> Войти в бункер
+                    </button>
+                  ) : (
+                    <div className="badge badge-amber" style={{ padding: '10px 12px', justifyContent: 'center' }}>
+                      Ожидаем старта от организатора…
                     </div>
                   )}
                 </div>
-              )}
-
-              <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                <div style={{ fontSize: 13, color: 'var(--muted)' }}>
-                  Изучите вводную — персонажи и их характеристики откроются сразу после старта партии.
-                </div>
-                {isHost ? (
-                  <button
-                    className="btn btn-primary"
-                    style={{ padding: '11px 18px', fontSize: 15 }}
-                    onClick={onHostNextPhase}
-                  >
-                    🚪 Войти в бункер и начать игру
-                  </button>
-                ) : (
-                  <span className="badge badge-amber" style={{ padding: '8px 12px' }}>
-                    ⏳ Ожидаем, пока хост начнёт игру…
-                  </span>
-                )}
               </div>
             </div>
           );
         })() : (
         <>
-        {/* Desktop 3-col (>=1240px) / Tablet 2-col (960-1239px) / Mobile tabbed (<960px) */}
+        {/* Desktop Panel Carousel Bar (with ← / → buttons and keyboard arrows) */}
+        {isDesktop && (
+          <div className="carousel-bar">
+            <button
+              type="button"
+              className="btn btn-outline"
+              style={{ padding: '7px 10px' }}
+              title="Предыдущая панель (←)"
+              aria-label="Предыдущая панель"
+              onClick={() => stepPanel(-1)}
+            >
+              <ChevronLeft size={16} />
+            </button>
+
+            <div className="carousel-tabs">
+              <button
+                type="button"
+                className={`btn ${activePanel === 'me' ? 'btn-primary' : 'btn-outline'}`}
+                style={{ padding: '7px 10px', fontSize: 12.5, border: 'none' }}
+                onClick={() => setActivePanel('me')}
+              >
+                <User size={14} /> Мой персонаж
+                {isMyTurn && (
+                  <span style={{ width: 7, height: 7, borderRadius: 999, background: '#10b981', display: 'inline-block' }} />
+                )}
+              </button>
+              <button
+                type="button"
+                className={`btn ${activePanel === 'players' ? 'btn-primary' : 'btn-outline'}`}
+                style={{ padding: '7px 10px', fontSize: 12.5, border: 'none' }}
+                onClick={() => setActivePanel('players')}
+              >
+                <Users size={14} /> Игроки ({view.players.filter((p) => p.alive).length})
+                {needsVoteAction && (
+                  <span style={{ width: 7, height: 7, borderRadius: 999, background: '#ef4444', display: 'inline-block' }} />
+                )}
+              </button>
+              <button
+                type="button"
+                className={`btn ${activePanel === 'bunker' ? 'btn-primary' : 'btn-outline'}`}
+                style={{ padding: '7px 10px', fontSize: 12.5, border: 'none' }}
+                onClick={() => setActivePanel('bunker')}
+              >
+                <Shield size={14} /> Катастрофа и Бункер
+              </button>
+              <button
+                type="button"
+                className={`btn ${activePanel === 'chat' ? 'btn-primary' : 'btn-outline'}`}
+                style={{ padding: '7px 10px', fontSize: 12.5, border: 'none' }}
+                onClick={() => setActivePanel('chat')}
+              >
+                <MessageSquare size={14} /> Чат
+                {unreadChat > 0 && (
+                  <span className="badge badge-danger" style={{ padding: '1px 6px', fontSize: 10 }}>
+                    {unreadChat}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-outline"
+              style={{ padding: '7px 10px' }}
+              title="Следующая панель (→)"
+              aria-label="Следующая панель"
+              onClick={() => stepPanel(1)}
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        )}
+
+        {/* Focused Single-Panel View (swappable via buttons, arrows, or mobile tabs) */}
         <div className="game-layout">
           <div className="game-col">
-            {(isDesktop || mobileTab === 'me') && renderMySection()}
-            {!isDesktop && mobileTab === 'chat' && renderChatSection()}
+            {activePanel === 'me' && renderMySection()}
+            {activePanel === 'players' && renderPlayersSection()}
+            {activePanel === 'bunker' && renderBunkerSection()}
+            {activePanel === 'chat' && renderChatSection()}
           </div>
-
-          {isWideDesktop ? (
-            <>
-              <div className="game-col">
-                {renderPlayersSection()}
-              </div>
-              <div className="game-col">
-                {renderBunkerSection()}
-                {renderChatSection()}
-              </div>
-            </>
-          ) : (
-            <div className="game-col">
-              {isDesktop && (
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-                    gap: 6,
-                    background: 'var(--surface)',
-                    padding: 6,
-                    borderRadius: 12,
-                    border: '1px solid var(--border)',
-                  }}
-                >
-                  <button
-                    type="button"
-                    className={`btn ${rightTab === 'players' ? 'btn-primary' : 'btn-outline'}`}
-                    style={{ padding: '7px 10px', fontSize: 12, position: 'relative' }}
-                    onClick={() => setRightTab('players')}
-                  >
-                    <Users size={14} /> Игроки
-                    {needsVoteAction && (
-                      <span
-                        style={{
-                          width: 7,
-                          height: 7,
-                          borderRadius: 999,
-                          background: '#ef4444',
-                          display: 'inline-block',
-                        }}
-                      />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn ${rightTab === 'bunker' ? 'btn-primary' : 'btn-outline'}`}
-                    style={{ padding: '7px 10px', fontSize: 12 }}
-                    onClick={() => setRightTab('bunker')}
-                  >
-                    <Shield size={14} /> Бункер
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn ${rightTab === 'chat' ? 'btn-primary' : 'btn-outline'}`}
-                    style={{ padding: '7px 10px', fontSize: 12 }}
-                    onClick={() => setRightTab('chat')}
-                  >
-                    <MessageSquare size={14} /> Чат
-                    {unreadChat > 0 && (
-                      <span className="badge badge-danger" style={{ padding: '1px 6px', fontSize: 10 }}>
-                        {unreadChat}
-                      </span>
-                    )}
-                  </button>
-                </div>
-              )}
-
-              {(isDesktop ? rightTab === 'players' : mobileTab === 'players') && renderPlayersSection()}
-              {(isDesktop ? rightTab === 'bunker' : mobileTab === 'bunker') && renderBunkerSection()}
-              {isDesktop && rightTab === 'chat' && renderChatSection()}
-            </div>
-          )}
         </div>
 
         {/* Mobile Bottom Navigation */}
         <div className="mobile-tabs">
           <button
-            className={`btn ${mobileTab === 'me' ? 'btn-primary' : 'btn-outline'}`}
+            className={`btn ${activePanel === 'me' ? 'btn-primary' : 'btn-outline'}`}
             style={{ padding: '8px 4px', fontSize: 12, position: 'relative' }}
-            onClick={() => setMobileTab('me')}
+            onClick={() => setActivePanel('me')}
           >
             <User size={15} /> Карта
             {isMyTurn && (
@@ -1512,9 +1576,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             )}
           </button>
           <button
-            className={`btn ${mobileTab === 'players' ? 'btn-primary' : 'btn-outline'}`}
+            className={`btn ${activePanel === 'players' ? 'btn-primary' : 'btn-outline'}`}
             style={{ padding: '8px 4px', fontSize: 12, position: 'relative' }}
-            onClick={() => setMobileTab('players')}
+            onClick={() => setActivePanel('players')}
           >
             <Users size={15} /> Игроки
             {needsVoteAction && (
@@ -1522,16 +1586,16 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             )}
           </button>
           <button
-            className={`btn ${mobileTab === 'bunker' ? 'btn-primary' : 'btn-outline'}`}
+            className={`btn ${activePanel === 'bunker' ? 'btn-primary' : 'btn-outline'}`}
             style={{ padding: '8px 4px', fontSize: 12 }}
-            onClick={() => setMobileTab('bunker')}
+            onClick={() => setActivePanel('bunker')}
           >
             <Shield size={15} /> Бункер
           </button>
           <button
-            className={`btn ${mobileTab === 'chat' ? 'btn-primary' : 'btn-outline'}`}
+            className={`btn ${activePanel === 'chat' ? 'btn-primary' : 'btn-outline'}`}
             style={{ padding: '8px 4px', fontSize: 12, position: 'relative' }}
-            onClick={() => setMobileTab('chat')}
+            onClick={() => setActivePanel('chat')}
           >
             <MessageSquare size={15} /> Чат
             {unreadChat > 0 && (
@@ -1591,7 +1655,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     value={targetCategory}
                     onChange={(e) => setTargetCategory(e.target.value as TraitCategory)}
                   >
-                    {TRAIT_ORDER.map((cat) => (
+                    {TRAIT_ORDER.filter((cat) =>
+                      activeSpecial?.type === 'remove_trait'
+                        ? cat !== 'biology' && cat !== 'physiology' && cat !== 'health'
+                        : true
+                    ).map((cat) => (
                       <option key={cat} value={cat}>
                         {TRAIT_LABELS[cat]}
                       </option>
@@ -1662,7 +1730,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     value={targetCategory}
                     onChange={(e) => setTargetCategory(e.target.value as TraitCategory)}
                   >
-                    {TRAIT_ORDER.map((cat) => (
+                    {TRAIT_ORDER.filter((cat) =>
+                      activeSpecial?.type === 'remove_trait'
+                        ? cat !== 'biology' && cat !== 'physiology' && cat !== 'health'
+                        : true
+                    ).map((cat) => (
                       <option key={cat} value={cat}>
                         {TRAIT_LABELS[cat]}
                       </option>
