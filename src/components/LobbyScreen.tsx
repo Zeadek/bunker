@@ -17,6 +17,9 @@ import {
 interface LobbyScreenProps {
   view: PlayerView;
   isHost: boolean;
+  isOfflineHost?: boolean;
+  onCreateOfflineInvite?: () => Promise<{ inviteId: string; offerCode: string }>;
+  onAcceptOfflineAnswer?: (inviteId: string, answerCode: string) => Promise<void>;
   errorText?: string | null;
   onUpdateSettings: (settings: GameSettings) => void;
   onAddBot?: () => void;
@@ -28,6 +31,9 @@ interface LobbyScreenProps {
 export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   view,
   isHost,
+  isOfflineHost,
+  onCreateOfflineInvite,
+  onAcceptOfflineAnswer,
   errorText,
   onUpdateSettings,
   onAddBot,
@@ -36,6 +42,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onLeave,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [offlineInvite, setOfflineInvite] = useState<{ inviteId: string; offerCode: string } | null>(null);
+  const [offlineAnswerInput, setOfflineAnswerInput] = useState('');
+  const [offlineStatus, setOfflineStatus] = useState<string | null>(null);
+  const [copiedOffer, setCopiedOffer] = useState(false);
   const [showPackModal, setShowPackModal] = useState(false);
   const [inspectPack, setInspectPack] = useState<GamePack | null>(null);
   const [inspectTab, setInspectTab] = useState<string>('profession');
@@ -221,6 +231,98 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             ))}
           </div>
         </div>
+
+        {isHost && isOfflineHost && onCreateOfflineInvite && onAcceptOfflineAnswer && (
+          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10, borderColor: 'rgba(245,158,11,0.35)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--amber)' }}>
+                📡 Подключить игрока без интернета (Wi-Fi)
+              </div>
+              <button
+                type="button"
+                className="btn btn-amber"
+                style={{ padding: '5px 10px', fontSize: 12 }}
+                onClick={async () => {
+                  setOfflineStatus(null);
+                  setCopiedOffer(false);
+                  setOfflineAnswerInput('');
+                  try {
+                    const inv = await onCreateOfflineInvite();
+                    setOfflineInvite(inv);
+                  } catch (err) {
+                    setOfflineStatus(err instanceof Error ? err.message : 'Ошибка создания приглашения');
+                  }
+                }}
+              >
+                + Создать код приглашения
+              </button>
+            </div>
+
+            {offlineInvite && (
+              <div className="card-subtle" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                  1. Передайте этот код игроку (BUNK-O:...):
+                </div>
+                <textarea
+                  className="input mono"
+                  rows={2}
+                  readOnly
+                  style={{ fontSize: 11 }}
+                  value={offlineInvite.offerCode}
+                />
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ fontSize: 12, alignSelf: 'flex-start' }}
+                  onClick={() => {
+                    navigator.clipboard?.writeText(offlineInvite.offerCode);
+                    setCopiedOffer(true);
+                  }}
+                >
+                  {copiedOffer ? '✓ Скопировано' : '📋 Копировать приглашение'}
+                </button>
+
+                <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
+                  2. Вставьте ответный код игрока (BUNK-A:...):
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    className="input mono"
+                    style={{ fontSize: 11 }}
+                    placeholder="BUNK-A:..."
+                    value={offlineAnswerInput}
+                    onChange={(e) => setOfflineAnswerInput(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ fontSize: 12, whiteSpace: 'nowrap' }}
+                    disabled={!offlineAnswerInput.trim()}
+                    onClick={async () => {
+                      setOfflineStatus(null);
+                      try {
+                        await onAcceptOfflineAnswer(offlineInvite.inviteId, offlineAnswerInput);
+                        setOfflineInvite(null);
+                        setOfflineAnswerInput('');
+                        setOfflineStatus('✓ Игрок подключён!');
+                      } catch (err) {
+                        setOfflineStatus(err instanceof Error ? err.message : 'Неверный код ответа');
+                      }
+                    }}
+                  >
+                    Принять
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {offlineStatus && (
+              <div style={{ fontSize: 12, color: offlineStatus.startsWith('✓') ? '#34d399' : '#f87171' }}>
+                {offlineStatus}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Compact Pack Summary Card */}
         <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>

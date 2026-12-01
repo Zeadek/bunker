@@ -10,6 +10,8 @@ interface HomeScreenProps {
   errorText: string | null;
   onCreateRoom: (name: string) => void;
   onJoinRoom: (name: string, roomCode: string) => void;
+  onCreateOfflineRoom?: (name: string) => void;
+  onJoinOfflineRoom?: (name: string, offerCode: string) => Promise<string>;
   onSaveSignaling: (cfg: SignalingConfig) => void;
 }
 
@@ -21,12 +23,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   errorText,
   onCreateRoom,
   onJoinRoom,
+  onCreateOfflineRoom,
+  onJoinOfflineRoom,
   onSaveSignaling,
 }) => {
   const [name, setName] = useState(initialName);
   const [roomCode, setRoomCode] = useState(initialRoomCode);
   const [showSettings, setShowSettings] = useState(false);
   const [cfg, setCfg] = useState<SignalingConfig>(signaling);
+  const [showOffline, setShowOffline] = useState(false);
+  const [offerInput, setOfferInput] = useState('');
+  const [answerOutput, setAnswerOutput] = useState('');
+  const [offlineError, setOfflineError] = useState<string | null>(null);
+  const [offlineBusy, setOfflineBusy] = useState(false);
+  const [copiedAnswer, setCopiedAnswer] = useState(false);
 
   const busy = Boolean(statusText);
 
@@ -146,6 +156,104 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           {errorText && (
             <div className="badge badge-danger" style={{ justifyContent: 'center', padding: 10 }}>
               {errorText}
+            </div>
+          )}
+
+          {(onCreateOfflineRoom || onJoinOfflineRoom) && (
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ width: '100%', fontSize: 12, padding: '7px 10px' }}
+                onClick={() => setShowOffline((v) => !v)}
+              >
+                📡 {showOffline ? 'Скрыть офлайн-режим (Wi-Fi)' : 'Нет интернета? Офлайн P2P по Wi-Fi'}
+              </button>
+
+              {showOffline && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                  <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.4 }}>
+                    Работает на одной точке доступа Wi-Fi вообще без интернета (без PeerJS-сервера).
+                  </div>
+
+                  {onCreateOfflineRoom && (
+                    <button
+                      type="button"
+                      className="btn btn-amber"
+                      style={{ width: '100%', fontSize: 13 }}
+                      disabled={!name.trim()}
+                      onClick={() => onCreateOfflineRoom(name.trim())}
+                    >
+                      Создать офлайн-комнату (Хост)
+                    </button>
+                  )}
+
+                  {onJoinOfflineRoom && (
+                    <div className="card-subtle" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div style={{ fontSize: 12, fontWeight: 600 }}>Войти по коду приглашения от хоста:</div>
+                      <textarea
+                        className="input mono"
+                        rows={2}
+                        style={{ fontSize: 11, resize: 'vertical' }}
+                        placeholder="Вставьте BUNK-O:..."
+                        value={offerInput}
+                        onChange={(e) => setOfferInput(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ fontSize: 12 }}
+                        disabled={offlineBusy || !name.trim() || !offerInput.trim()}
+                        onClick={async () => {
+                          setOfflineError(null);
+                          setOfflineBusy(true);
+                          setCopiedAnswer(false);
+                          try {
+                            const ans = await onJoinOfflineRoom(name.trim(), offerInput);
+                            setAnswerOutput(ans);
+                          } catch (err) {
+                            setOfflineError(err instanceof Error ? err.message : 'Ошибка подключения');
+                          } finally {
+                            setOfflineBusy(false);
+                          }
+                        }}
+                      >
+                        {offlineBusy ? 'Генерация ответа…' : 'Сформировать код ответа'}
+                      </button>
+
+                      {answerOutput && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <div style={{ fontSize: 11, color: '#34d399', fontWeight: 600 }}>
+                            Отправьте этот код хосту и дождитесь входа в лобби:
+                          </div>
+                          <textarea
+                            className="input mono"
+                            rows={2}
+                            readOnly
+                            style={{ fontSize: 11 }}
+                            value={answerOutput}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-outline"
+                            style={{ fontSize: 12 }}
+                            onClick={() => {
+                              navigator.clipboard?.writeText(answerOutput);
+                              setCopiedAnswer(true);
+                            }}
+                          >
+                            {copiedAnswer ? '✓ Скопировано' : '📋 Копировать код ответа'}
+                          </button>
+                        </div>
+                      )}
+
+                      {offlineError && (
+                        <div style={{ fontSize: 12, color: '#f87171' }}>{offlineError}</div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -15,9 +15,29 @@ export interface SignalingConfig {
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
-  { urls: 'stun:stun2.l.google.com:19302' },
   { urls: 'stun:global.stun.twilio.com:3478' },
+  // Public fallback TURN relays for strict mobile CGNAT / basement connections
+  {
+    urls: 'turn:openrelay.metered.ca:80',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+  {
+    urls: 'turn:openrelay.metered.ca:443',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+  {
+    urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
 ];
+
+const CONNECT_TIMEOUT_MS = 35000;
+const MAX_CONNECT_ATTEMPTS = 3;
+const RETRY_DELAY_MS = 1800;
+const HEARTBEAT_INTERVAL_MS = 12000;
 
 export function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -62,7 +82,7 @@ export function saveSignalingConfig(cfg: SignalingConfig): void {
 }
 
 function buildIceServers(cfg?: SignalingConfig): RTCIceServer[] {
-  const servers = [...DEFAULT_ICE_SERVERS];
+  const servers: RTCIceServer[] = [];
   if (cfg?.turnUrl?.trim()) {
     servers.push({
       urls: cfg.turnUrl.trim(),
@@ -70,12 +90,16 @@ function buildIceServers(cfg?: SignalingConfig): RTCIceServer[] {
       credential: cfg.turnCredential?.trim() || undefined,
     });
   }
+  servers.push(...DEFAULT_ICE_SERVERS);
   return servers;
 }
 
 function createPeerInstance(peerId?: string, cfg?: SignalingConfig): Peer {
   const options: Record<string, unknown> = {
-    config: { iceServers: buildIceServers(cfg) },
+    config: {
+      iceServers: buildIceServers(cfg),
+      iceCandidatePoolSize: 4,
+    },
     debug: 1,
   };
   if (cfg?.useCustom && cfg.host) {
@@ -91,6 +115,9 @@ export class HostPeerSession {
   private peer: Peer;
   private connections = new Map<string, DataConnection>(); // playerId -> conn
   private connToPlayer = new Map<string, string>(); // conn.peer -> playerId
+  private destroyed = false;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     public readonly roomCode: string,
@@ -108,12 +135,35 @@ export class HostPeerSession {
       this.handlers.onReady();
     });
 
+    this.peer.on('disconnected', () => {
+      if (this.destroyed) return;
+      if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = setTimeout(() => {
+        if (!this.destroyed && this.peer.disconnected && !this.peer.destroyed) {
+          try {
+            this.peer.reconnect();
+          } catch {
+            // ignore
+          }
+        }
+      }, 2000);
+    });
+
     this.peer.on('connection', (conn) => {
       conn.on('data', (raw) => {
         const action = raw as ClientAction;
         if (!action || typeof action !== 'object') return;
 
         if (action.type === 'HELLO') {
+          const prevConn = this.connections.get(action.playerId);
+          if (prevConn && prevConn !== conn) {
+            this.connToPlayer.delete(prevConn.peer);
+            try {
+              prevConn.close();
+            } catch {
+              // ignore
+            }
+          }
           this.connections.set(action.playerId, conn);
           this.connToPlayer.set(conn.peer, action.playerId);
           this.handlers.onClientAction(action.playerId, action);
@@ -126,28 +176,41 @@ export class HostPeerSession {
         }
       });
 
-      conn.on('close', () => {
+      const handleDrop = () => {
         const playerId = this.connToPlayer.get(conn.peer);
-        if (playerId) {
+        if (!playerId) return;
+        this.connToPlayer.delete(conn.peer);
+        if (this.connections.get(playerId) === conn) {
           this.connections.delete(playerId);
-          this.connToPlayer.delete(conn.peer);
           this.handlers.onClientDisconnect(playerId);
         }
-      });
+      };
 
-      conn.on('error', () => {
-        const playerId = this.connToPlayer.get(conn.peer);
-        if (playerId) {
-          this.connections.delete(playerId);
-          this.connToPlayer.delete(conn.peer);
-          this.handlers.onClientDisconnect(playerId);
-        }
-      });
+      conn.on('close', handleDrop);
+      conn.on('error', handleDrop);
     });
 
     this.peer.on('error', (err) => {
+      if (this.destroyed) return;
+      if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
+        return; // handled by disconnected/reconnect
+      }
       this.handlers.onError(`Ошибка P2P хоста: ${err.message || err.type}`);
     });
+
+    // Keep mobile NAT mappings alive during slow discussions
+    this.heartbeatTimer = setInterval(() => {
+      if (this.destroyed) return;
+      for (const conn of this.connections.values()) {
+        if (conn.open) {
+          try {
+            conn.send({ type: 'PING' } satisfies HostPacket);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }, HEARTBEAT_INTERVAL_MS);
   }
 
   sendToPlayer(playerId: string, packet: HostPacket): void {
@@ -162,6 +225,15 @@ export class HostPeerSession {
   }
 
   destroy(): void {
+    this.destroyed = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
     for (const conn of this.connections.values()) {
       conn.close();
     }
@@ -175,73 +247,181 @@ export class ClientPeerSession {
   private peer: Peer;
   private conn: DataConnection | null = null;
   private connectTimeout: ReturnType<typeof setTimeout> | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private opened = false;
+  private destroyed = false;
+  private attempt = 1;
 
   constructor(
-    roomCode: string,
-    playerId: string,
-    playerName: string,
-    signaling: SignalingConfig,
+    private readonly roomCode: string,
+    private readonly playerId: string,
+    private readonly playerName: string,
+    private readonly signaling: SignalingConfig,
     private handlers: {
       onConnected: () => void;
       onPacket: (packet: HostPacket) => void;
       onDisconnected: () => void;
       onError: (msg: string) => void;
+      onStatus?: (msg: string) => void;
     }
   ) {
     this.peer = createPeerInstance(undefined, signaling);
+    this.setupPeerEvents();
+  }
 
+  private clearTimers(): void {
+    if (this.connectTimeout) {
+      clearTimeout(this.connectTimeout);
+      this.connectTimeout = null;
+    }
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+  }
+
+  private setupPeerEvents(): void {
+    this.clearTimers();
     this.connectTimeout = setTimeout(() => {
-      if (!this.opened) {
-        this.handlers.onError(
-          'Таймаут P2P-подключения (15с). Если игроки в разных сетях со строгим NAT, укажите TURN-сервер в настройках.'
-        );
-        this.destroy();
+      if (!this.opened && !this.destroyed) {
+        this.scheduleRetry('Таймаут ожидания ответа от хоста');
       }
-    }, 15000);
+    }, CONNECT_TIMEOUT_MS);
 
     this.peer.on('open', () => {
-      const targetId = `bunker-p2p-${roomCode.trim().toUpperCase()}`;
-      const conn = this.peer.connect(targetId, { reliable: true });
-      this.conn = conn;
+      if (!this.destroyed) {
+        this.openDataConnection();
+      }
+    });
 
-      conn.on('open', () => {
-        this.opened = true;
-        if (this.connectTimeout) {
-          clearTimeout(this.connectTimeout);
-          this.connectTimeout = null;
+    this.peer.on('disconnected', () => {
+      if (this.destroyed) return;
+      try {
+        if (!this.peer.destroyed) {
+          this.peer.reconnect();
         }
-        conn.send({ type: 'HELLO', playerId, name: playerName } satisfies ClientAction);
-        this.handlers.onConnected();
-      });
-
-      conn.on('data', (raw) => {
-        const packet = raw as HostPacket;
-        if (packet && typeof packet === 'object') {
-          this.handlers.onPacket(packet);
-        }
-      });
-
-      conn.on('close', () => {
-        this.handlers.onDisconnected();
-      });
-
-      conn.on('error', (err) => {
-        this.handlers.onError(`Ошибка соединения с хостом: ${err.message || err.type}`);
-      });
+      } catch {
+        // ignore
+      }
     });
 
     this.peer.on('error', (err) => {
-      if (this.connectTimeout) {
-        clearTimeout(this.connectTimeout);
-        this.connectTimeout = null;
-      }
+      if (this.destroyed) return;
       if (err.type === 'peer-unavailable') {
+        if (this.attempt < MAX_CONNECT_ATTEMPTS) {
+          this.scheduleRetry('Хост пока не найден');
+          return;
+        }
+        this.clearTimers();
         this.handlers.onError('Комната не найдена. Проверьте код или доступность хоста.');
-      } else {
-        this.handlers.onError(`Ошибка P2P клиента: ${err.message || err.type}`);
+        this.destroy();
+        return;
+      }
+
+      if (!this.opened && this.attempt < MAX_CONNECT_ATTEMPTS) {
+        this.scheduleRetry(err.message || err.type);
+        return;
+      }
+
+      this.clearTimers();
+      this.handlers.onError(`Ошибка P2P клиента: ${err.message || err.type}`);
+    });
+  }
+
+  private openDataConnection(): void {
+    if (this.destroyed) return;
+    const targetId = `bunker-p2p-${this.roomCode.trim().toUpperCase()}`;
+    const conn = this.peer.connect(targetId, { reliable: true });
+    this.conn = conn;
+
+    conn.on('open', () => {
+      if (this.destroyed) return;
+      this.opened = true;
+      this.attempt = 1;
+      this.clearTimers();
+      conn.send({
+        type: 'HELLO',
+        playerId: this.playerId,
+        name: this.playerName,
+      } satisfies ClientAction);
+      this.handlers.onConnected();
+    });
+
+    conn.on('data', (raw) => {
+      const packet = raw as HostPacket;
+      if (!packet || typeof packet !== 'object') return;
+      if (packet.type === 'PING') return;
+      this.handlers.onPacket(packet);
+    });
+
+    conn.on('close', () => {
+      if (this.destroyed) return;
+      if (this.opened) {
+        this.opened = false;
+        this.attempt = 1;
+        this.scheduleRetry('Связь оборвалась, переподключаемся…', true);
       }
     });
+
+    conn.on('error', () => {
+      if (this.destroyed) return;
+      if (!this.opened && this.attempt < MAX_CONNECT_ATTEMPTS) {
+        this.scheduleRetry('Сбой канала данных');
+      }
+    });
+  }
+
+  private scheduleRetry(reason: string, wasConnected = false): void {
+    if (this.destroyed) return;
+    this.clearTimers();
+
+    if (this.attempt >= MAX_CONNECT_ATTEMPTS) {
+      if (wasConnected) {
+        this.handlers.onDisconnected();
+      } else {
+        this.handlers.onError(
+          `Не удалось подключиться (${reason}). На плохой связи попробуйте подключиться через Wi-Fi или повторите ещё раз.`
+        );
+      }
+      this.destroy();
+      return;
+    }
+
+    this.attempt += 1;
+    this.handlers.onStatus?.(
+      `${reason}. Попытка ${this.attempt} из ${MAX_CONNECT_ATTEMPTS}…`
+    );
+
+    try {
+      this.conn?.close();
+    } catch {
+      // ignore
+    }
+
+    this.retryTimer = setTimeout(() => {
+      if (this.destroyed) return;
+      if (this.peer.destroyed) {
+        this.peer = createPeerInstance(undefined, this.signaling);
+        this.setupPeerEvents();
+        return;
+      }
+      this.connectTimeout = setTimeout(() => {
+        if (!this.opened && !this.destroyed) {
+          this.scheduleRetry('Таймаут ожидания ответа от хоста', wasConnected);
+        }
+      }, CONNECT_TIMEOUT_MS);
+
+      if (this.peer.open) {
+        this.openDataConnection();
+      } else {
+        try {
+          this.peer.reconnect();
+        } catch {
+          this.peer = createPeerInstance(undefined, this.signaling);
+          this.setupPeerEvents();
+        }
+      }
+    }, RETRY_DELAY_MS);
   }
 
   sendAction(action: ClientAction): void {
@@ -251,11 +431,17 @@ export class ClientPeerSession {
   }
 
   destroy(): void {
-    if (this.connectTimeout) {
-      clearTimeout(this.connectTimeout);
-      this.connectTimeout = null;
+    this.destroyed = true;
+    this.clearTimers();
+    try {
+      this.conn?.close();
+    } catch {
+      // ignore
     }
-    this.conn?.close();
-    this.peer.destroy();
+    try {
+      this.peer.destroy();
+    } catch {
+      // ignore
+    }
   }
 }

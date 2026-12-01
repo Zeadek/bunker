@@ -493,4 +493,5 @@ export type ClientAction =
 export type HostPacket =
   | { type: 'STATE_SYNC'; view: PlayerView }
   | { type: 'COMBO_STATE_SYNC'; comboState: ComboGameState }
-  | { type: 'ERROR'; message: string };
+  | { type: 'ERROR'; message: string }
+  | { type: 'PING' };

@@ -67,6 +67,12 @@ import {
   loadSignalingConfig,
   saveSignalingConfig,
 } from './p2p/peerManager';
+import {
+  IClientPeerSession,
+  IHostPeerSession,
+  ManualClientSession,
+  ManualHostSession,
+} from './p2p/manualPeer';
 
 export function App() {
   const [playerId] = useState(() => getOrCreatePlayerId());
@@ -74,6 +80,7 @@ export function App() {
   const [signaling, setSignaling] = useState<SignalingConfig>(() => loadSignalingConfig());
 
   const [isHost, setIsHost] = useState(false);
+  const [isOfflineHost, setIsOfflineHost] = useState(false);
   const [view, setView] = useState<PlayerView | null>(null);
   const [comboState, setComboState] = useState<ComboGameState | null>(null);
   const [statusText, setStatusText] = useState<string | null>(null);
@@ -81,8 +88,8 @@ export function App() {
 
   const hostStateRef = useRef<GameState | null>(null);
   const comboStateRef = useRef<ComboGameState | null>(null);
-  const hostPeerRef = useRef<HostPeerSession | null>(null);
-  const clientPeerRef = useRef<ClientPeerSession | null>(null);
+  const hostPeerRef = useRef<IHostPeerSession | null>(null);
+  const clientPeerRef = useRef<IClientPeerSession | null>(null);
   const prevClassicPhaseRef = useRef<string | null>(null);
   const prevComboPhaseRef = useRef<string | null>(null);
 
@@ -395,6 +402,7 @@ export function App() {
     hostStateRef.current = null;
     comboStateRef.current = null;
     setIsHost(false);
+    setIsOfflineHost(false);
     setView(null);
     setComboState(null);
     setStatusText(null);
@@ -497,6 +505,9 @@ export function App() {
       onConnected: () => {
         setStatusText('Соединение установлено, ждём данные…');
       },
+      onStatus: (msg) => {
+        setStatusText(msg);
+      },
       onPacket: (packet) => {
         setStatusText(null);
         if (packet.type === 'ERROR') {
@@ -517,6 +528,80 @@ export function App() {
         setErrorText(msg);
       },
     });
+  };
+
+  const createOfflineRoom = (name: string) => {
+    localStorage.setItem('bunker_p2p_name', name);
+    setSavedName(name);
+    setErrorText(null);
+    setStatusText(null);
+
+    const code = generateRoomCode();
+    const initial = createInitialState(code, playerId, name);
+    hostStateRef.current = initial;
+    setIsHost(true);
+    setIsOfflineHost(true);
+
+    hostPeerRef.current = new ManualHostSession(code, {
+      onClientAction: (senderId, action) => handleHostAction(senderId, action),
+      onClientDisconnect: (disconnectedId) => {
+        if (hostStateRef.current) {
+          syncAllViews(disconnectPlayer(hostStateRef.current, disconnectedId));
+        }
+      },
+      onError: (msg) => setErrorText(msg),
+    });
+    setView(getPlayerView(initial, playerId));
+  };
+
+  const joinOfflineRoom = async (name: string, offerCode: string): Promise<string> => {
+    localStorage.setItem('bunker_p2p_name', name);
+    setSavedName(name);
+    setErrorText(null);
+    setIsHost(false);
+    setIsOfflineHost(false);
+
+    clientPeerRef.current?.destroy();
+    const session = new ManualClientSession(playerId, name, {
+      onConnected: () => {
+        setStatusText('Локальное соединение установлено, ждём данные…');
+      },
+      onPacket: (packet) => {
+        setStatusText(null);
+        if (packet.type === 'ERROR') {
+          setErrorText(packet.message);
+        } else if (packet.type === 'STATE_SYNC') {
+          setErrorText(null);
+          setView(packet.view);
+        } else if (packet.type === 'COMBO_STATE_SYNC') {
+          setErrorText(null);
+          setComboState(packet.comboState);
+        }
+      },
+      onDisconnected: () => {
+        setErrorText('Локальное соединение с хостом потеряно.');
+      },
+      onError: (msg) => {
+        setStatusText(null);
+        setErrorText(msg);
+      },
+    });
+    clientPeerRef.current = session;
+    return session.acceptOfferAndCreateAnswer(offerCode);
+  };
+
+  const createOfflineInvite = async (): Promise<{ inviteId: string; offerCode: string }> => {
+    if (!(hostPeerRef.current instanceof ManualHostSession)) {
+      throw new Error('Офлайн-сессия хоста не активна.');
+    }
+    return hostPeerRef.current.createInvite();
+  };
+
+  const acceptOfflineAnswer = async (inviteId: string, answerCode: string): Promise<void> => {
+    if (!(hostPeerRef.current instanceof ManualHostSession)) {
+      throw new Error('Офлайн-сессия хоста не активна.');
+    }
+    await hostPeerRef.current.acceptAnswer(inviteId, answerCode);
   };
 
   const dispatchAction = (action: ClientAction) => {
@@ -569,6 +654,8 @@ export function App() {
         errorText={errorText}
         onCreateRoom={createRoom}
         onJoinRoom={joinRoom}
+        onCreateOfflineRoom={createOfflineRoom}
+        onJoinOfflineRoom={joinOfflineRoom}
         onSaveSignaling={(cfg) => {
           saveSignalingConfig(cfg);
           setSignaling(cfg);
@@ -635,6 +722,9 @@ export function App() {
       <LobbyScreen
         view={view}
         isHost={isHost}
+        isOfflineHost={isOfflineHost}
+        onCreateOfflineInvite={createOfflineInvite}
+        onAcceptOfflineAnswer={acceptOfflineAnswer}
         errorText={errorText}
         onUpdateSettings={(settings: GameSettings) => {
           if (hostStateRef.current) {
