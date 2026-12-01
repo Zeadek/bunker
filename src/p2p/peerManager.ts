@@ -1,5 +1,6 @@
 import Peer, { DataConnection } from 'peerjs';
 import { ClientAction, HostPacket } from '../game/types';
+import { MqttClientSession, MqttHostSignaling } from './mqttSignaling';
 
 export interface SignalingConfig {
   useCustom: boolean;
@@ -115,10 +116,14 @@ function createPeerInstance(peerId?: string, cfg?: SignalingConfig): Peer {
 
 export class HostPeerSession {
   private peer: Peer;
+  private mqttHost: MqttHostSignaling | null = null;
   private connections = new Map<string, DataConnection>(); // playerId -> conn
   private connToPlayer = new Map<string, string>(); // conn.peer -> playerId
   private destroyed = false;
   private ready = false;
+  private mqttReady = false;
+  private mqttFailed = false;
+  private peerFailed = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -132,11 +137,39 @@ export class HostPeerSession {
       onError: (msg: string) => void;
     }
   ) {
+    const notifyReadyOnce = () => {
+      if (this.destroyed || this.ready) return;
+      this.ready = true;
+      this.handlers.onReady();
+    };
+
+    if (!signaling.useCustom) {
+      this.mqttHost = new MqttHostSignaling(roomCode, buildIceServers(signaling), {
+        onReady: () => {
+          this.mqttReady = true;
+          notifyReadyOnce();
+        },
+        onClientAction: (playerId, action) => this.handlers.onClientAction(playerId, action),
+        onClientDisconnect: (playerId) => {
+          if (!this.connections.get(playerId)?.open) {
+            this.handlers.onClientDisconnect(playerId);
+          }
+        },
+        onError: () => {
+          this.mqttFailed = true;
+          if (!this.ready && this.peerFailed) {
+            this.handlers.onError('Не удалось подключиться к серверам комнаты. Проверьте интернет.');
+          }
+        },
+      });
+    } else {
+      this.mqttFailed = true;
+    }
+
     this.peer = createPeerInstance(`bunker-p2p-${roomCode}`, signaling);
 
     this.peer.on('open', () => {
-      this.ready = true;
-      this.handlers.onReady();
+      notifyReadyOnce();
     });
 
     this.peer.on('disconnected', () => {
@@ -197,10 +230,13 @@ export class HostPeerSession {
     this.peer.on('error', (err) => {
       if (this.destroyed) return;
       if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
-        if (this.ready) return; // handled by disconnected/reconnect
-        this.handlers.onError(
-          'Сервер подключения недоступен из вашей сети. Смените сеть (Wi-Fi / 4G), проверьте VPN или укажите свой сервер в настройках.'
-        );
+        this.peerFailed = true;
+        if (this.ready || this.mqttReady) return;
+        if (this.mqttFailed) {
+          this.handlers.onError(
+            'Сервер подключения недоступен из вашей сети. Смените сеть (Wi-Fi / 4G), проверьте VPN или укажите свой сервер в настройках.'
+          );
+        }
         return;
       }
       this.handlers.onError(`Ошибка комнаты: ${err.message || err.type}`);
@@ -225,15 +261,23 @@ export class HostPeerSession {
     const conn = this.connections.get(playerId);
     if (conn && conn.open) {
       conn.send(packet);
+      return;
     }
+    this.mqttHost?.sendToPlayer(playerId, packet);
   }
 
   getConnectedPlayerIds(): string[] {
-    return [...this.connections.keys()];
+    const ids = new Set(this.connections.keys());
+    for (const id of this.mqttHost?.getConnectedPlayerIds() ?? []) {
+      ids.add(id);
+    }
+    return [...ids];
   }
 
   destroy(): void {
     this.destroyed = true;
+    this.mqttHost?.destroy();
+    this.mqttHost = null;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -254,7 +298,9 @@ export class HostPeerSession {
 export class ClientPeerSession {
   private peer: Peer;
   private conn: DataConnection | null = null;
+  private fallbackClient: MqttClientSession | null = null;
   private connectTimeout: ReturnType<typeof setTimeout> | null = null;
+  private signalingTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private opened = false;
   private destroyed = false;
@@ -282,22 +328,78 @@ export class ClientPeerSession {
       clearTimeout(this.connectTimeout);
       this.connectTimeout = null;
     }
+    if (this.signalingTimer) {
+      clearTimeout(this.signalingTimer);
+      this.signalingTimer = null;
+    }
     if (this.retryTimer) {
       clearTimeout(this.retryTimer);
       this.retryTimer = null;
     }
   }
 
+  private switchToMqttFallback(reason: string): boolean {
+    if (this.destroyed || this.opened || this.fallbackClient || this.signaling.useCustom) {
+      return false;
+    }
+    this.clearTimers();
+    try {
+      this.conn?.close();
+    } catch {
+      // ignore
+    }
+    try {
+      this.peer.destroy();
+    } catch {
+      // ignore
+    }
+    this.handlers.onStatus?.(reason);
+    this.fallbackClient = new MqttClientSession(
+      this.roomCode,
+      this.playerId,
+      this.playerName,
+      buildIceServers(this.signaling),
+      {
+        onConnected: () => {
+          this.opened = true;
+          this.handlers.onConnected();
+        },
+        onPacket: (pkt) => this.handlers.onPacket(pkt),
+        onDisconnected: () => this.handlers.onDisconnected(),
+        onError: (msg) => {
+          this.handlers.onError(msg);
+          this.destroy();
+        },
+        onStatus: (msg) => this.handlers.onStatus?.(msg),
+      }
+    );
+    return true;
+  }
+
   private setupPeerEvents(): void {
     this.clearTimers();
     this.connectTimeout = setTimeout(() => {
       if (!this.opened && !this.destroyed) {
-        this.scheduleRetry('Таймаут ожидания ответа от хоста');
+        if (!this.switchToMqttFallback('Таймаут, пробуем резервный канал…')) {
+          this.scheduleRetry('Таймаут ожидания ответа от хоста');
+        }
       }
     }, CONNECT_TIMEOUT_MS);
 
+    if (!this.signaling.useCustom) {
+      this.signalingTimer = setTimeout(() => {
+        if (!this.destroyed && !this.opened && !this.peer.open) {
+          this.switchToMqttFallback('Переключение на резервный канал…');
+        }
+      }, 4500);
+    }
+
     this.peer.on('open', () => {
-      if (!this.destroyed) {
+      if (this.signalingTimer) {
+        clearTimeout(this.signalingTimer);
+        this.signalingTimer = null;
+      }
+      if (!this.destroyed && !this.fallbackClient) {
         this.openDataConnection();
       }
     });
@@ -316,6 +418,9 @@ export class ClientPeerSession {
     this.peer.on('error', (err) => {
       if (this.destroyed) return;
       if (err.type === 'peer-unavailable') {
+        if (this.switchToMqttFallback('Поиск комнаты через резервный канал…')) {
+          return;
+        }
         if (this.attempt < MAX_CONNECT_ATTEMPTS) {
           this.scheduleRetry('Комната пока не найдена');
           return;
@@ -327,7 +432,10 @@ export class ClientPeerSession {
       }
 
       if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
-        if (this.opened) return; // WebRTC data channel is already active
+        if (this.opened || this.fallbackClient) return;
+        if (this.switchToMqttFallback('Переключение на резервный канал…')) {
+          return;
+        }
         if (this.attempt < MAX_CONNECT_ATTEMPTS) {
           try {
             this.peer.destroy();
@@ -452,6 +560,10 @@ export class ClientPeerSession {
   }
 
   sendAction(action: ClientAction): void {
+    if (this.fallbackClient) {
+      this.fallbackClient.sendAction(action);
+      return;
+    }
     if (this.conn && this.conn.open) {
       this.conn.send(action);
     }
@@ -460,6 +572,8 @@ export class ClientPeerSession {
   destroy(): void {
     this.destroyed = true;
     this.clearTimers();
+    this.fallbackClient?.destroy();
+    this.fallbackClient = null;
     try {
       this.conn?.close();
     } catch {
