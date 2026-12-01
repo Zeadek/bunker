@@ -14,12 +14,12 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npm run build
-      - run: cargo build --release --manifest-path src-tauri/Cargo.toml
+      - run: npm install --no-save electron electron-builder
+      - run: npm run electron:build
       - uses: actions/upload-artifact@v4
         with:
           name: Bunker-P2P-Windows-exe
-          path: src-tauri/target/release/bunker-p2p.exe
+          path: release/*.exe
 
   build-android:
     runs-on: ubuntu-latest
@@ -31,9 +31,10 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
       - run: npm ci
-      - run: npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+      - run: npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
       - run: npm run build
       - run: npx cap add android
       - run: npx cap sync android
