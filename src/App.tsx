@@ -3,6 +3,7 @@ import { ComboGameScreen } from './components/ComboGameScreen';
 import { HomeScreen } from './components/HomeScreen';
 import { LobbyScreen } from './components/LobbyScreen';
 import { GameScreen } from './components/GameScreen';
+import { MiniArcadeOverlay } from './components/arcade/MiniArcadeOverlay';
 import { SpyGameScreen } from './components/spy/SpyGameScreen';
 import { getSpyPlayerView, runSpyBotTurn, startSpyGame } from './game/spy/spyEngine';
 import {
@@ -248,6 +249,18 @@ export function App() {
             return;
           }
           syncAllViews(res.state);
+          if (comboStateRef.current && comboStateRef.current.phase !== 'lobby') {
+            hostPeerRef.current?.sendToPlayer(action.playerId, {
+              type: 'COMBO_STATE_SYNC',
+              comboState: comboStateRef.current,
+            });
+          }
+          if (spyStateRef.current && spyStateRef.current.phase !== 'lobby') {
+            hostPeerRef.current?.sendToPlayer(action.playerId, {
+              type: 'SPY_STATE_SYNC',
+              spyView: getSpyPlayerView(spyStateRef.current, action.playerId),
+            });
+          }
           break;
         }
         case 'REVEAL_TRAIT': {
@@ -632,6 +645,9 @@ export function App() {
         if (hostStateRef.current) {
           syncAllViews(hostStateRef.current);
         }
+        if (comboStateRef.current) {
+          syncAllComboViews(comboStateRef.current);
+        }
         if (spyStateRef.current) {
           syncAllSpyViews(spyStateRef.current);
         }
@@ -880,39 +896,83 @@ export function App() {
     );
   }
 
+  const reconnectBanner =
+    !isHost && (statusText || errorText) ? (
+      <div
+        style={{
+          position: 'sticky',
+          top: 8,
+          zIndex: 60,
+          maxWidth: 720,
+          margin: '8px auto 0',
+          padding: '0 12px',
+        }}
+      >
+        <div
+          className="card"
+          style={{
+            padding: '10px 14px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
+            borderColor: errorText ? 'rgba(239, 68, 68, 0.5)' : 'rgba(245, 158, 11, 0.5)',
+          }}
+        >
+          <span style={{ fontSize: 13, color: errorText ? '#fca5a5' : '#fde68a' }}>
+            {errorText || statusText}
+          </span>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ padding: '6px 12px', fontSize: 12.5 }}
+            onClick={() => joinRoom(playerNameRef.current || savedName || 'Игрок', view.roomCode)}
+          >
+            Переподключиться
+          </button>
+        </div>
+      </div>
+    ) : null;
+
   if (spyView && spyView.phase !== 'lobby') {
     return (
-      <SpyGameScreen
-        view={spyView}
-        isHost={isHost}
-        errorText={errorText}
-        onSubmitClue={(text) => dispatchAction({ type: 'SPY_CLUE', text })}
-        onToggleReadyToVote={() => dispatchAction({ type: 'SPY_READY_VOTE' })}
-        onHostStartVoting={() => dispatchAction({ type: 'SPY_START_VOTING' })}
-        onCastVote={(targetPlayerId) => dispatchAction({ type: 'SPY_VOTE', targetPlayerId })}
-        onSubmitGuess={(guess, isEarly) =>
-          dispatchAction({ type: 'SPY_GUESS', guess, isEarly })
-        }
-        onHostPlayAgain={() => {
-          if (spyStateRef.current) {
-            const res = startSpyGame(spyStateRef.current);
-            if (res.error) setErrorText(res.error);
-            else syncAllSpyViews(res.state);
+      <>
+        {reconnectBanner}
+        <SpyGameScreen
+          view={spyView}
+          isHost={isHost}
+          errorText={errorText}
+          onSubmitClue={(text) => dispatchAction({ type: 'SPY_CLUE', text })}
+          onToggleReadyToVote={() => dispatchAction({ type: 'SPY_READY_VOTE' })}
+          onHostStartVoting={() => dispatchAction({ type: 'SPY_START_VOTING' })}
+          onCastVote={(targetPlayerId) => dispatchAction({ type: 'SPY_VOTE', targetPlayerId })}
+          onSubmitGuess={(guess, isEarly) =>
+            dispatchAction({ type: 'SPY_GUESS', guess, isEarly })
           }
-        }}
-        onHostBackToLobby={() => {
-          if (spyStateRef.current) {
-            syncAllSpyViews({ ...spyStateRef.current, phase: 'lobby' });
-          }
-        }}
-        onLeave={handleLeave}
-      />
+          onHostPlayAgain={() => {
+            if (spyStateRef.current) {
+              const res = startSpyGame(spyStateRef.current);
+              if (res.error) setErrorText(res.error);
+              else syncAllSpyViews(res.state);
+            }
+          }}
+          onHostBackToLobby={() => {
+            if (spyStateRef.current) {
+              syncAllSpyViews({ ...spyStateRef.current, phase: 'lobby' });
+            }
+          }}
+          onLeave={handleLeave}
+        />
+      </>
     );
   }
 
   if (comboState && comboState.phase !== 'lobby') {
     return (
-      <ComboGameScreen
+      <>
+        {reconnectBanner}
+        <ComboGameScreen
         state={comboState}
         myPlayerId={playerId}
         isHost={isHost}
@@ -960,12 +1020,15 @@ export function App() {
         }}
         onLeave={handleLeave}
       />
+      </>
     );
   }
 
   if (view.phase === 'lobby') {
     return (
-      <LobbyScreen
+      <>
+        {reconnectBanner}
+        <LobbyScreen
         view={view}
         isHost={isHost}
         isOfflineHost={isOfflineHost}
@@ -1022,11 +1085,14 @@ export function App() {
         }}
         onLeave={handleLeave}
       />
+      </>
     );
   }
 
   return (
-    <GameScreen
+    <>
+      {reconnectBanner}
+      <GameScreen
       view={view}
       isHost={isHost}
       errorText={errorText}
@@ -1097,7 +1163,17 @@ export function App() {
         }
       }}
       onLeave={handleLeave}
-    />
+      />
+      <MiniArcadeOverlay
+        turnAlertText={
+          view.phase === 'reveal' && view.currentTurnPlayerId === playerId
+            ? 'Ваш ход!'
+            : view.phase === 'voting' && !view.votedPlayerIds.includes(playerId)
+              ? 'Голосование!'
+              : null
+        }
+      />
+    </>
   );
 }
 

@@ -229,12 +229,19 @@ export class HostPeerSession {
 
     this.peer.on('error', (err) => {
       if (this.destroyed) return;
-      if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
+      if (
+        err.type === 'network' ||
+        err.type === 'server-error' ||
+        err.type === 'socket-error' ||
+        err.type === 'unavailable-id'
+      ) {
         this.peerFailed = true;
         if (this.ready || this.mqttReady) return;
         if (this.mqttFailed) {
           this.handlers.onError(
-            'Сервер подключения недоступен из вашей сети. Смените сеть (Wi-Fi / 4G), проверьте VPN или укажите свой сервер в настройках.'
+            err.type === 'unavailable-id'
+              ? 'Комната с таким кодом занята. Попробуйте создать новую.'
+              : 'Сервер подключения недоступен из вашей сети. Смените сеть (Wi-Fi / 4G), проверьте VPN или укажите свой сервер в настройках.'
           );
         }
         return;
@@ -489,8 +496,8 @@ export class ClientPeerSession {
       if (this.destroyed) return;
       if (this.opened) {
         this.opened = false;
-        this.attempt = 1;
-        this.scheduleRetry('Связь оборвалась, переподключаемся…', true);
+        this.handlers.onDisconnected();
+        this.destroy();
       }
     });
 

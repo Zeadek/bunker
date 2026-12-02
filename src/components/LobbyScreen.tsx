@@ -80,7 +80,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [inspectFilter, setInspectFilter] = useState<'all' | 'adult' | 'absurd' | 'test'>('all');
   const [newFieldLabel, setNewFieldLabel] = useState('');
   const [newFieldPool, setNewFieldPool] = useState('');
-  const [settingsTab, setSettingsTab] = useState<'main' | 'advanced'>('main');
+  const [settingsTab, setSettingsTab] = useState<'main' | 'advanced' | 'spy'>(
+    (view.settings.gameMode ?? 'classic') === 'spy' ? 'spy' : 'main'
+  );
+  const activeSettingsTab =
+    (view.settings.gameMode ?? 'classic') === 'spy' ? 'spy' : settingsTab;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -412,24 +416,56 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   >
                     <button
                       type="button"
-                      className={`btn ${settingsTab === 'main' ? 'btn-primary' : 'btn-outline'}`}
+                      className={`btn ${activeSettingsTab === 'main' ? 'btn-primary' : 'btn-outline'}`}
                       style={{ padding: '5px 11px', fontSize: 12, border: 'none' }}
-                      onClick={() => setSettingsTab('main')}
+                      onClick={() => {
+                        setSettingsTab('main');
+                        if ((view.settings.gameMode ?? 'classic') === 'spy') {
+                          onUpdateSettings({ ...view.settings, gameMode: 'classic' });
+                        }
+                      }}
                     >
                       Основные
                     </button>
                     <button
                       type="button"
-                      className={`btn ${settingsTab === 'advanced' ? 'btn-primary' : 'btn-outline'}`}
+                      className={`btn ${activeSettingsTab === 'advanced' ? 'btn-primary' : 'btn-outline'}`}
                       style={{ padding: '5px 11px', fontSize: 12, border: 'none' }}
-                      onClick={() => setSettingsTab('advanced')}
+                      onClick={() => {
+                        setSettingsTab('advanced');
+                        if ((view.settings.gameMode ?? 'classic') === 'spy') {
+                          onUpdateSettings({ ...view.settings, gameMode: 'classic' });
+                        }
+                      }}
                     >
                       <Settings size={13} /> Таймеры и поля
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${activeSettingsTab === 'spy' ? 'btn-primary' : 'btn-outline'}`}
+                      style={{ padding: '5px 11px', fontSize: 12, border: 'none' }}
+                      onClick={() => {
+                        setSettingsTab('spy');
+                        onUpdateSettings({
+                          ...view.settings,
+                          gameMode: 'spy',
+                          spySettings: view.settings.spySettings ?? DEFAULT_SPY_SETTINGS,
+                        });
+                      }}
+                    >
+                      <Eye size={13} /> Аркада: Шпион
                     </button>
                   </div>
                 </div>
 
-                {settingsTab === 'main' ? (
+                {activeSettingsTab === 'spy' ? (
+                  <SpyLobbySettings
+                    value={view.settings.spySettings}
+                    onChange={(spySettings) =>
+                      onUpdateSettings({ ...view.settings, gameMode: 'spy', spySettings })
+                    }
+                  />
+                ) : activeSettingsTab === 'main' ? (
                   <>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                       <span style={{ fontSize: 12, color: 'var(--muted)' }}>Режим:</span>
@@ -437,7 +473,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         [
                           { id: 'classic', label: 'Классический Бункер', icon: <Shield size={14} /> },
                           { id: 'combo', label: 'Блиц-драфт', icon: <Zap size={14} /> },
-                          { id: 'spy', label: 'Шпион', icon: <Eye size={14} /> },
                         ] as const
                       ).map((mode) => {
                         const active = (view.settings.gameMode ?? 'classic') === mode.id;
@@ -452,7 +487,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                                 ...view.settings,
                                 gameMode: mode.id,
                                 comboRounds: view.settings.comboRounds ?? 5,
-                                spySettings: view.settings.spySettings ?? DEFAULT_SPY_SETTINGS,
                               })
                             }
                           >
@@ -462,15 +496,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         );
                       })}
                     </div>
-
-                    {(view.settings.gameMode ?? 'classic') === 'spy' && (
-                      <SpyLobbySettings
-                        value={view.settings.spySettings}
-                        onChange={(spySettings) =>
-                          onUpdateSettings({ ...view.settings, spySettings })
-                        }
-                      />
-                    )}
 
                     {(view.settings.gameMode ?? 'classic') === 'combo' && (
                       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>

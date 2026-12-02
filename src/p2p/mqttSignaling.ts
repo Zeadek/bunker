@@ -388,6 +388,11 @@ export class MqttHostSignaling {
           }
         }
       }
+      for (const [pid, relayClient] of this.relayPlayers.entries()) {
+        if (relayClient.connected) {
+          relayClient.publish(`bunker/v1/room/${code}/h2c/${pid}`, ping);
+        }
+      }
     }, 12000);
   }
 
@@ -525,6 +530,8 @@ export class MqttClientSession {
   private answerReceived = false;
   private timeoutTimer: ReturnType<typeof setTimeout> | null = null;
   private relayFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+  private relayWatchdogTimer: ReturnType<typeof setInterval> | null = null;
+  private lastHostPacketAt = 0;
   private resendTimer: ReturnType<typeof setInterval> | null = null;
   private cachedOfferSdp: string | null = null;
   private failedBrokers = 0;
@@ -579,6 +586,7 @@ export class MqttClientSession {
           if (this.destroyed) return;
           if (topic === h2cTopic) {
             if (!this.relayMode) return;
+            this.lastHostPacketAt = Date.now();
             try {
               const pkt = JSON.parse(payload) as HostPacket;
               if (!pkt || typeof pkt !== 'object' || pkt.type === 'PING') return;
@@ -631,6 +639,23 @@ export class MqttClientSession {
     this.activeBroker = broker;
     this.relayMode = true;
     this.opened = true;
+    this.lastHostPacketAt = Date.now();
+    if (this.relayWatchdogTimer) {
+      clearInterval(this.relayWatchdogTimer);
+    }
+    this.relayWatchdogTimer = setInterval(() => {
+      if (this.destroyed || !this.relayMode) return;
+      if (Date.now() - this.lastHostPacketAt > 30000) {
+        this.opened = false;
+        this.relayMode = false;
+        if (this.relayWatchdogTimer) {
+          clearInterval(this.relayWatchdogTimer);
+          this.relayWatchdogTimer = null;
+        }
+        this.handlers.onDisconnected();
+        this.destroy();
+      }
+    }, 5000);
     if (this.timeoutTimer) {
       clearTimeout(this.timeoutTimer);
       this.timeoutTimer = null;
@@ -638,6 +663,10 @@ export class MqttClientSession {
     if (this.relayFallbackTimer) {
       clearTimeout(this.relayFallbackTimer);
       this.relayFallbackTimer = null;
+    }
+    if (this.relayWatchdogTimer) {
+      clearInterval(this.relayWatchdogTimer);
+      this.relayWatchdogTimer = null;
     }
     if (this.resendTimer) {
       clearInterval(this.resendTimer);
@@ -761,6 +790,10 @@ export class MqttClientSession {
     if (this.relayFallbackTimer) {
       clearTimeout(this.relayFallbackTimer);
       this.relayFallbackTimer = null;
+    }
+    if (this.relayWatchdogTimer) {
+      clearInterval(this.relayWatchdogTimer);
+      this.relayWatchdogTimer = null;
     }
     if (this.resendTimer) {
       clearInterval(this.resendTimer);
