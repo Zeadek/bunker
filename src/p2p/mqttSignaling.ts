@@ -2,7 +2,7 @@ import { ClientAction, HostPacket } from '../game/types';
 
 export const DEFAULT_MQTT_BROKERS = [
   'wss://broker.emqx.io:8084/mqtt',
-  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://test.mosquitto.org:8081/mqtt',
 ];
 
 const encoder = new TextEncoder();
@@ -316,6 +316,7 @@ function waitForIce(pc: RTCPeerConnection, timeoutMs = 2400): Promise<void> {
 export class MqttHostSignaling {
   private mqtts: MqttWsClient[] = [];
   private channels = new Map<string, { pc: RTCPeerConnection; dc: RTCDataChannel }>();
+  private relayPlayers = new Map<string, MqttWsClient>();
   private seenConnIds = new Set<string>();
   private heartbeatTimer: ReturnType<typeof setInterval>;
   private destroyed = false;
@@ -323,7 +324,7 @@ export class MqttHostSignaling {
   private failedCount = 0;
 
   constructor(
-    roomCode: string,
+    private readonly roomCode: string,
     private readonly iceServers: RTCIceServer[],
     private readonly handlers: {
       onReady: () => void;
@@ -334,6 +335,7 @@ export class MqttHostSignaling {
   ) {
     const code = roomCode.trim().toUpperCase();
     const joinTopic = `bunker/v1/room/${code}/join`;
+    const relayTopicPrefix = `bunker/v1/room/${code}/c2h/`;
 
     this.mqtts = DEFAULT_MQTT_BROKERS.map((brokerUrl, idx) => {
       const clientId = `bh-${code}-${idx}-${Math.random().toString(36).slice(2, 7)}`;
@@ -341,13 +343,27 @@ export class MqttHostSignaling {
         onReady: () => {
           if (this.destroyed) return;
           client.subscribe(joinTopic);
+          client.subscribe(`${relayTopicPrefix}+`);
           if (!this.readyFired) {
             this.readyFired = true;
             this.handlers.onReady();
           }
         },
-        onMessage: (_topic, payload) => {
+        onMessage: (topic, payload) => {
           if (this.destroyed) return;
+          if (topic.startsWith(relayTopicPrefix)) {
+            const pid = topic.slice(relayTopicPrefix.length);
+            if (!pid) return;
+            try {
+              const action = JSON.parse(payload) as ClientAction;
+              if (!action || typeof action !== 'object') return;
+              this.relayPlayers.set(pid, client);
+              this.handlers.onClientAction(pid, action);
+            } catch {
+              // ignore
+            }
+            return;
+          }
           void this.handleJoinOffer(code, payload, client);
         },
         onError: () => {
@@ -436,7 +452,7 @@ export class MqttHostSignaling {
       await pc.setRemoteDescription({ type: 'offer', sdp: parsed.sdp });
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
-      await waitForIce(pc);
+      await waitForIce(pc, 1500);
       const ansSdp = pc.localDescription?.sdp;
       if (ansSdp && !this.destroyed) {
         replyClient.publish(
@@ -455,17 +471,26 @@ export class MqttHostSignaling {
 
   hasPlayer(playerId: string): boolean {
     const entry = this.channels.get(playerId);
-    return Boolean(entry && entry.dc.readyState === 'open');
+    if (entry && entry.dc.readyState === 'open') return true;
+    return this.relayPlayers.has(playerId);
   }
 
   getConnectedPlayerIds(): string[] {
-    return [...this.channels.keys()];
+    const ids = new Set(this.channels.keys());
+    for (const id of this.relayPlayers.keys()) ids.add(id);
+    return [...ids];
   }
 
   sendToPlayer(playerId: string, packet: HostPacket): boolean {
     const entry = this.channels.get(playerId);
     if (entry && entry.dc.readyState === 'open') {
       entry.dc.send(JSON.stringify(packet));
+      return true;
+    }
+    const relayClient = this.relayPlayers.get(playerId);
+    if (relayClient && relayClient.connected) {
+      const code = this.roomCode.trim().toUpperCase();
+      relayClient.publish(`bunker/v1/room/${code}/h2c/${playerId}`, JSON.stringify(packet));
       return true;
     }
     return false;
@@ -483,24 +508,29 @@ export class MqttHostSignaling {
       }
     }
     this.channels.clear();
+    this.relayPlayers.clear();
     for (const m of this.mqtts) m.destroy();
     this.mqtts = [];
   }
 }
 
 export class MqttClientSession {
-  private mqtt: MqttWsClient;
+  private mqtts: MqttWsClient[] = [];
+  private activeBroker: MqttWsClient | null = null;
   private pc: RTCPeerConnection;
   private dc: RTCDataChannel;
   private destroyed = false;
   private opened = false;
+  private relayMode = false;
   private answerReceived = false;
   private timeoutTimer: ReturnType<typeof setTimeout> | null = null;
+  private relayFallbackTimer: ReturnType<typeof setTimeout> | null = null;
   private resendTimer: ReturnType<typeof setInterval> | null = null;
   private cachedOfferSdp: string | null = null;
+  private failedBrokers = 0;
 
   constructor(
-    roomCode: string,
+    private readonly roomCode: string,
     private readonly playerId: string,
     private readonly playerName: string,
     iceServers: RTCIceServer[],
@@ -515,11 +545,19 @@ export class MqttClientSession {
     const code = roomCode.trim().toUpperCase();
     const connId = `c-${Math.random().toString(36).slice(2, 10)}`;
     const ansTopic = `bunker/v1/room/${code}/ans/${connId}`;
+    const h2cTopic = `bunker/v1/room/${code}/h2c/${playerId}`;
     const joinTopic = `bunker/v1/room/${code}/join`;
 
     this.pc = new RTCPeerConnection({ iceServers });
     this.dc = this.pc.createDataChannel('bunker', { ordered: true });
     this.bindDataChannel();
+
+    this.pc.oniceconnectionstatechange = () => {
+      if (this.destroyed || this.opened || this.relayMode) return;
+      if (this.pc.iceConnectionState === 'failed') {
+        this.enableRelayMode();
+      }
+    };
 
     this.timeoutTimer = setTimeout(() => {
       if (!this.opened && !this.destroyed) {
@@ -528,52 +566,114 @@ export class MqttClientSession {
       }
     }, 25000);
 
-    this.mqtt = new MqttWsClient(`bc-${code}-${connId}`, DEFAULT_MQTT_BROKERS, {
-      onReady: () => {
-        if (this.destroyed) return;
-        this.mqtt.subscribe(ansTopic);
-        void this.sendOffer(joinTopic, connId);
-      },
-      onMessage: (_topic, payload) => {
-        if (this.destroyed || this.answerReceived) return;
-        try {
-          const parsed = JSON.parse(payload) as { sdp?: string };
-          if (parsed.sdp) {
-            this.answerReceived = true;
-            if (this.resendTimer) {
-              clearInterval(this.resendTimer);
-              this.resendTimer = null;
+    this.mqtts = DEFAULT_MQTT_BROKERS.map((brokerUrl, idx) => {
+      const client = new MqttWsClient(`bc-${code}-${connId}-${idx}`, [brokerUrl], {
+        onReady: () => {
+          if (this.destroyed) return;
+          client.subscribe(ansTopic);
+          client.subscribe(h2cTopic);
+          if (!this.activeBroker) this.activeBroker = client;
+          void this.sendOffer(joinTopic, connId, client);
+        },
+        onMessage: (topic, payload) => {
+          if (this.destroyed) return;
+          if (topic === h2cTopic) {
+            if (!this.relayMode) return;
+            try {
+              const pkt = JSON.parse(payload) as HostPacket;
+              if (!pkt || typeof pkt !== 'object' || pkt.type === 'PING') return;
+              this.handlers.onPacket(pkt);
+            } catch {
+              // ignore
             }
-            void this.pc.setRemoteDescription({ type: 'answer', sdp: parsed.sdp });
+            return;
           }
-        } catch {
-          // ignore
-        }
-      },
-      onError: (msg) => {
-        if (!this.opened && !this.destroyed) {
-          this.handlers.onError(msg);
-          this.destroy();
-        }
-      },
+          if (this.answerReceived) return;
+          try {
+            const parsed = JSON.parse(payload) as { sdp?: string };
+            if (parsed.sdp) {
+              this.answerReceived = true;
+              this.activeBroker = client;
+              if (this.resendTimer) {
+                clearInterval(this.resendTimer);
+                this.resendTimer = null;
+              }
+              this.handlers.onStatus?.('Ответ получен, устанавливаем P2P…');
+              void this.pc.setRemoteDescription({ type: 'answer', sdp: parsed.sdp });
+              if (!this.relayFallbackTimer) {
+                this.relayFallbackTimer = setTimeout(() => {
+                  if (!this.destroyed && !this.opened && !this.relayMode) {
+                    this.enableRelayMode();
+                  }
+                }, 5500);
+              }
+            }
+          } catch {
+            // ignore
+          }
+        },
+        onError: () => {
+          this.failedBrokers += 1;
+          if (!this.opened && !this.destroyed && this.failedBrokers >= DEFAULT_MQTT_BROKERS.length) {
+            this.handlers.onError('Резервные серверы подключения недоступны.');
+            this.destroy();
+          }
+        },
+      });
+      return client;
     });
   }
 
-  private async sendOffer(joinTopic: string, connId: string): Promise<void> {
+  private enableRelayMode(): void {
+    if (this.destroyed || this.opened || this.relayMode) return;
+    const broker = this.activeBroker ?? this.mqtts.find((m) => m.connected);
+    if (!broker) return;
+    this.activeBroker = broker;
+    this.relayMode = true;
+    this.opened = true;
+    if (this.timeoutTimer) {
+      clearTimeout(this.timeoutTimer);
+      this.timeoutTimer = null;
+    }
+    if (this.relayFallbackTimer) {
+      clearTimeout(this.relayFallbackTimer);
+      this.relayFallbackTimer = null;
+    }
+    if (this.resendTimer) {
+      clearInterval(this.resendTimer);
+      this.resendTimer = null;
+    }
+    const code = this.roomCode.trim().toUpperCase();
+    broker.publish(
+      `bunker/v1/room/${code}/c2h/${this.playerId}`,
+      JSON.stringify({
+        type: 'HELLO',
+        playerId: this.playerId,
+        name: this.playerName,
+      } satisfies ClientAction)
+    );
+    this.handlers.onConnected();
+  }
+
+  private async sendOffer(joinTopic: string, connId: string, client: MqttWsClient): Promise<void> {
     try {
       if (!this.cachedOfferSdp) {
         this.handlers.onStatus?.('Подключение через резервный канал…');
         const offer = await this.pc.createOffer();
         await this.pc.setLocalDescription(offer);
-        await waitForIce(this.pc);
+        await waitForIce(this.pc, 1500);
         this.cachedOfferSdp = this.pc.localDescription?.sdp ?? null;
       }
       if (this.cachedOfferSdp && !this.destroyed && !this.answerReceived) {
-        this.mqtt.publish(joinTopic, JSON.stringify({ connId, sdp: this.cachedOfferSdp }));
+        client.publish(joinTopic, JSON.stringify({ connId, sdp: this.cachedOfferSdp }));
         if (!this.resendTimer) {
           this.resendTimer = setInterval(() => {
             if (this.destroyed || this.answerReceived || !this.cachedOfferSdp) return;
-            this.mqtt.publish(joinTopic, JSON.stringify({ connId, sdp: this.cachedOfferSdp }));
+            for (const m of this.mqtts) {
+              if (m.connected) {
+                m.publish(joinTopic, JSON.stringify({ connId, sdp: this.cachedOfferSdp }));
+              }
+            }
           }, 3500);
         }
       }
@@ -587,14 +687,23 @@ export class MqttClientSession {
 
   private bindDataChannel(): void {
     this.dc.onopen = () => {
-      if (this.destroyed) return;
+      if (this.destroyed || this.relayMode) return;
       this.opened = true;
       if (this.timeoutTimer) {
         clearTimeout(this.timeoutTimer);
         this.timeoutTimer = null;
       }
+      if (this.relayFallbackTimer) {
+        clearTimeout(this.relayFallbackTimer);
+        this.relayFallbackTimer = null;
+      }
+      if (this.resendTimer) {
+        clearInterval(this.resendTimer);
+        this.resendTimer = null;
+      }
       // Signal channel is no longer needed once WebRTC DataChannel is open
-      this.mqtt.destroy();
+      for (const m of this.mqtts) m.destroy();
+      this.mqtts = [];
       this.dc.send(
         JSON.stringify({
           type: 'HELLO',
@@ -606,6 +715,7 @@ export class MqttClientSession {
     };
 
     this.dc.onmessage = (ev) => {
+      if (this.relayMode) return;
       try {
         const pkt = JSON.parse(String(ev.data)) as HostPacket;
         if (!pkt || typeof pkt !== 'object') return;
@@ -617,7 +727,7 @@ export class MqttClientSession {
     };
 
     const onDrop = () => {
-      if (this.destroyed) return;
+      if (this.destroyed || this.relayMode) return;
       if (this.opened) {
         this.opened = false;
         this.handlers.onDisconnected();
@@ -629,6 +739,14 @@ export class MqttClientSession {
   }
 
   sendAction(action: ClientAction): void {
+    if (this.relayMode) {
+      const broker = this.activeBroker ?? this.mqtts.find((m) => m.connected);
+      if (broker && broker.connected) {
+        const code = this.roomCode.trim().toUpperCase();
+        broker.publish(`bunker/v1/room/${code}/c2h/${this.playerId}`, JSON.stringify(action));
+      }
+      return;
+    }
     if (this.dc.readyState === 'open') {
       this.dc.send(JSON.stringify(action));
     }
@@ -640,11 +758,16 @@ export class MqttClientSession {
       clearTimeout(this.timeoutTimer);
       this.timeoutTimer = null;
     }
+    if (this.relayFallbackTimer) {
+      clearTimeout(this.relayFallbackTimer);
+      this.relayFallbackTimer = null;
+    }
     if (this.resendTimer) {
       clearInterval(this.resendTimer);
       this.resendTimer = null;
     }
-    this.mqtt.destroy();
+    for (const m of this.mqtts) m.destroy();
+    this.mqtts = [];
     try {
       this.dc.close();
       this.pc.close();
