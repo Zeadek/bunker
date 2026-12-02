@@ -388,17 +388,13 @@ export class ClientPeerSession {
 
     if (!this.signaling.useCustom) {
       this.signalingTimer = setTimeout(() => {
-        if (!this.destroyed && !this.opened && !this.peer.open) {
+        if (!this.destroyed && !this.opened) {
           this.switchToMqttFallback('Переключение на резервный канал…');
         }
-      }, 4500);
+      }, 3500);
     }
 
     this.peer.on('open', () => {
-      if (this.signalingTimer) {
-        clearTimeout(this.signalingTimer);
-        this.signalingTimer = null;
-      }
       if (!this.destroyed && !this.fallbackClient) {
         this.openDataConnection();
       }

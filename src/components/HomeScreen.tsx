@@ -27,6 +27,32 @@ interface HomeScreenProps {
   onSaveSignaling: (cfg: SignalingConfig) => void;
 }
 
+const CYRILLIC_TO_LATIN_CODE: Record<string, string> = {
+  А: 'A',
+  В: 'B',
+  Е: 'E',
+  К: 'K',
+  М: 'M',
+  Н: 'H',
+  О: 'O',
+  Р: 'P',
+  С: 'C',
+  Т: 'T',
+  Х: 'X',
+  У: 'Y',
+};
+
+function normalizeRoomCodeInput(raw: string): string {
+  const roomParamMatch = raw.match(/[?&]room=([A-Za-z0-9]+)/i);
+  const source = roomParamMatch ? roomParamMatch[1] : raw;
+  const upper = source.trim().toUpperCase();
+  let mapped = '';
+  for (const ch of upper) {
+    mapped += CYRILLIC_TO_LATIN_CODE[ch] ?? ch;
+  }
+  return mapped.replace(/[^A-Z0-9]/g, '').slice(0, 8);
+}
+
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   initialRoomCode,
   initialName,
@@ -194,15 +220,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <input
               className="input mono"
               placeholder="КОД КОМНАТЫ"
-              maxLength={8}
               value={roomCode}
-              onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
+              onChange={(e) => setRoomCode(normalizeRoomCodeInput(e.target.value))}
               style={{ textTransform: 'uppercase', letterSpacing: 2, fontWeight: 700 }}
             />
             <button
               className="btn btn-outline"
               disabled={busy || !name.trim() || roomCode.trim().length < 4}
-              onClick={() => onJoinRoom(name.trim(), roomCode.trim().toUpperCase())}
+              onClick={() => onJoinRoom(name.trim(), normalizeRoomCodeInput(roomCode))}
               style={{ whiteSpace: 'nowrap' }}
             >
               <KeyRound size={16} />

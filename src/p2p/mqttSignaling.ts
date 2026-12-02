@@ -146,12 +146,14 @@ class MqttWsClient {
   private ws: WebSocket | null = null;
   private buffer: Uint8Array = new Uint8Array(0);
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private nextPacketId = 1;
   private destroyed = false;
   public connected = false;
 
   constructor(
     private readonly clientId: string,
+    private readonly brokerUrls: string[],
     private readonly handlers: {
       onReady: () => void;
       onMessage: (topic: string, payload: string) => void;
@@ -163,12 +165,12 @@ class MqttWsClient {
 
   private tryBroker(idx: number): void {
     if (this.destroyed) return;
-    if (idx >= DEFAULT_MQTT_BROKERS.length) {
+    if (idx >= this.brokerUrls.length) {
       this.handlers.onError('Резервные серверы подключения недоступны.');
       return;
     }
 
-    const url = DEFAULT_MQTT_BROKERS[idx];
+    const url = this.brokerUrls[idx];
     let settled = false;
     let ws: WebSocket;
     try {
@@ -180,6 +182,7 @@ class MqttWsClient {
     }
 
     this.ws = ws;
+    this.buffer = new Uint8Array(0);
     const connectTimer = setTimeout(() => {
       if (!settled && !this.destroyed) {
         settled = true;
@@ -238,6 +241,12 @@ class MqttWsClient {
       } else if (this.connected && !this.destroyed) {
         this.connected = false;
         this.stopPing();
+        // Auto-reconnect on idle drop so room stays reachable
+        this.reconnectTimer = setTimeout(() => {
+          if (!this.destroyed) {
+            this.tryBroker(idx);
+          }
+        }, 1500);
       }
     };
   }
@@ -272,6 +281,10 @@ class MqttWsClient {
     this.destroyed = true;
     this.connected = false;
     this.stopPing();
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     try {
       this.ws?.close();
     } catch {
@@ -301,11 +314,13 @@ function waitForIce(pc: RTCPeerConnection, timeoutMs = 2400): Promise<void> {
 }
 
 export class MqttHostSignaling {
-  private mqtt: MqttWsClient;
+  private mqtts: MqttWsClient[] = [];
   private channels = new Map<string, { pc: RTCPeerConnection; dc: RTCDataChannel }>();
   private seenConnIds = new Set<string>();
   private heartbeatTimer: ReturnType<typeof setInterval>;
   private destroyed = false;
+  private readyFired = false;
+  private failedCount = 0;
 
   constructor(
     roomCode: string,
@@ -319,21 +334,30 @@ export class MqttHostSignaling {
   ) {
     const code = roomCode.trim().toUpperCase();
     const joinTopic = `bunker/v1/room/${code}/join`;
-    const clientId = `bh-${code}-${Math.random().toString(36).slice(2, 8)}`;
 
-    this.mqtt = new MqttWsClient(clientId, {
-      onReady: () => {
-        if (this.destroyed) return;
-        this.mqtt.subscribe(joinTopic);
-        this.handlers.onReady();
-      },
-      onMessage: (_topic, payload) => {
-        if (this.destroyed) return;
-        void this.handleJoinOffer(code, payload);
-      },
-      onError: (msg) => {
-        if (!this.destroyed) this.handlers.onError(msg);
-      },
+    this.mqtts = DEFAULT_MQTT_BROKERS.map((brokerUrl, idx) => {
+      const clientId = `bh-${code}-${idx}-${Math.random().toString(36).slice(2, 7)}`;
+      const client = new MqttWsClient(clientId, [brokerUrl], {
+        onReady: () => {
+          if (this.destroyed) return;
+          client.subscribe(joinTopic);
+          if (!this.readyFired) {
+            this.readyFired = true;
+            this.handlers.onReady();
+          }
+        },
+        onMessage: (_topic, payload) => {
+          if (this.destroyed) return;
+          void this.handleJoinOffer(code, payload, client);
+        },
+        onError: () => {
+          this.failedCount += 1;
+          if (!this.destroyed && !this.readyFired && this.failedCount >= DEFAULT_MQTT_BROKERS.length) {
+            this.handlers.onError('Резервные серверы подключения недоступны.');
+          }
+        },
+      });
+      return client;
     });
 
     this.heartbeatTimer = setInterval(() => {
@@ -351,7 +375,11 @@ export class MqttHostSignaling {
     }, 12000);
   }
 
-  private async handleJoinOffer(code: string, raw: string): Promise<void> {
+  private async handleJoinOffer(
+    code: string,
+    raw: string,
+    replyClient: MqttWsClient
+  ): Promise<void> {
     let parsed: { connId?: string; sdp?: string };
     try {
       parsed = JSON.parse(raw);
@@ -411,7 +439,7 @@ export class MqttHostSignaling {
       await waitForIce(pc);
       const ansSdp = pc.localDescription?.sdp;
       if (ansSdp && !this.destroyed) {
-        this.mqtt.publish(
+        replyClient.publish(
           `bunker/v1/room/${code}/ans/${parsed.connId}`,
           JSON.stringify({ sdp: ansSdp })
         );
@@ -455,7 +483,8 @@ export class MqttHostSignaling {
       }
     }
     this.channels.clear();
-    this.mqtt.destroy();
+    for (const m of this.mqtts) m.destroy();
+    this.mqtts = [];
   }
 }
 
@@ -467,6 +496,8 @@ export class MqttClientSession {
   private opened = false;
   private answerReceived = false;
   private timeoutTimer: ReturnType<typeof setTimeout> | null = null;
+  private resendTimer: ReturnType<typeof setInterval> | null = null;
+  private cachedOfferSdp: string | null = null;
 
   constructor(
     roomCode: string,
@@ -495,9 +526,9 @@ export class MqttClientSession {
         this.handlers.onError('Комната не найдена или недоступна. Проверьте код и попробуйте снова.');
         this.destroy();
       }
-    }, 18000);
+    }, 25000);
 
-    this.mqtt = new MqttWsClient(`bc-${code}-${connId}`, {
+    this.mqtt = new MqttWsClient(`bc-${code}-${connId}`, DEFAULT_MQTT_BROKERS, {
       onReady: () => {
         if (this.destroyed) return;
         this.mqtt.subscribe(ansTopic);
@@ -509,6 +540,10 @@ export class MqttClientSession {
           const parsed = JSON.parse(payload) as { sdp?: string };
           if (parsed.sdp) {
             this.answerReceived = true;
+            if (this.resendTimer) {
+              clearInterval(this.resendTimer);
+              this.resendTimer = null;
+            }
             void this.pc.setRemoteDescription({ type: 'answer', sdp: parsed.sdp });
           }
         } catch {
@@ -526,13 +561,21 @@ export class MqttClientSession {
 
   private async sendOffer(joinTopic: string, connId: string): Promise<void> {
     try {
-      this.handlers.onStatus?.('Подключение через резервный канал…');
-      const offer = await this.pc.createOffer();
-      await this.pc.setLocalDescription(offer);
-      await waitForIce(this.pc);
-      const sdp = this.pc.localDescription?.sdp;
-      if (sdp && !this.destroyed) {
-        this.mqtt.publish(joinTopic, JSON.stringify({ connId, sdp }));
+      if (!this.cachedOfferSdp) {
+        this.handlers.onStatus?.('Подключение через резервный канал…');
+        const offer = await this.pc.createOffer();
+        await this.pc.setLocalDescription(offer);
+        await waitForIce(this.pc);
+        this.cachedOfferSdp = this.pc.localDescription?.sdp ?? null;
+      }
+      if (this.cachedOfferSdp && !this.destroyed && !this.answerReceived) {
+        this.mqtt.publish(joinTopic, JSON.stringify({ connId, sdp: this.cachedOfferSdp }));
+        if (!this.resendTimer) {
+          this.resendTimer = setInterval(() => {
+            if (this.destroyed || this.answerReceived || !this.cachedOfferSdp) return;
+            this.mqtt.publish(joinTopic, JSON.stringify({ connId, sdp: this.cachedOfferSdp }));
+          }, 3500);
+        }
       }
     } catch {
       if (!this.opened && !this.destroyed) {
@@ -596,6 +639,10 @@ export class MqttClientSession {
     if (this.timeoutTimer) {
       clearTimeout(this.timeoutTimer);
       this.timeoutTimer = null;
+    }
+    if (this.resendTimer) {
+      clearInterval(this.resendTimer);
+      this.resendTimer = null;
     }
     this.mqtt.destroy();
     try {
